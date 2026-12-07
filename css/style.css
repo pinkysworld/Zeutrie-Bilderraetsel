@@ -238,7 +238,7 @@ body.fullscreen.idle { cursor: none; }
   margin: 12px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 0 8px 8px 0;
 }
-.status.warn { border-left-color: var(--cover); background: color-mix(in srgb, var(--cover) 14%, transparent); }
+.status.warn { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
 
 .upload-buttons { margin-bottom: 12px; }
 .dropzone {
@@ -263,13 +263,13 @@ body.fullscreen.idle { cursor: none; }
   background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
   display: flex; flex-direction: column;
 }
-.image-card.needs-title { border-color: var(--cover); }
+.image-card.needs-title { border-color: var(--danger); }
 .image-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #000; }
 .image-card .meta { padding: 10px; display: grid; gap: 8px; }
 .image-card .pos { font-size: .85rem; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
 .image-card .saved { color: var(--accent); opacity: 0; transition: opacity .3s; }
 .image-card .saved.show { opacity: 1; }
-.image-card.needs-title input { border-color: var(--cover); }
+.image-card.needs-title input { border-color: var(--danger); }
 .image-card .actions { display: flex; gap: 6px; }
 .image-card .actions .btn { padding: 4px 8px; flex: 1; font-size: .95rem; }
 

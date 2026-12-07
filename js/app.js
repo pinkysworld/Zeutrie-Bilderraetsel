@@ -88,13 +88,16 @@
   /* ================= Ansichten ================= */
   const revealer = new Revealer($('#stage'));
   let currentView = 'game';
-  let imagesDirty = true;   // Bilderliste neu laden
+  let imagesDirty = false;  // Bilder geändert (Titel, Reihenfolge, hinzugefügt, gelöscht)
+  let playlistDirty = true; // Spiel komplett neu aufbauen (Start, Zufallsreihenfolge, Zurücksetzen)
   let shapeDirty = false;   // Schwierigkeit/Kachelzahl geändert
 
   const pendingSaves = new Set();
   const flushSaves = () => Promise.all([...pendingSaves].map(fn => fn()));
 
   async function showView(view) {
+    // offene Eingabe abschließen (löst change/blur aus, bevor die Ansicht verschwindet)
+    if (document.activeElement instanceof HTMLElement && document.activeElement.matches('input, select')) document.activeElement.blur();
     currentView = view;
     document.body.dataset.view = view;
     $$('.tab').forEach(t => {
@@ -103,11 +106,16 @@
       t.setAttribute('aria-selected', on);
     });
     $$('.view').forEach(v => { v.hidden = v.id !== 'view-' + view; });
-    if (view !== 'game' && ['running', 'revealed'].includes(game.state)) pause(true);
+    // nur pausieren, wenn noch eine Uhr läuft (nicht bei fertiger Lösung im Modus „per Button“)
+    const timerRunning = game.state === 'running' ||
+      (game.state === 'revealed' && (settings.advance === 'auto' || !game.solutionShown));
+    if (view !== 'game' && timerRunning) pause(true);
     if (view === 'game') {
       await flushSaves();
-      if (imagesDirty) buildPlaylist();
-      else if (shapeDirty && ['ready', 'paused'].includes(game.state)) {
+      if (playlistDirty) await buildPlaylist();
+      else if (imagesDirty) await refreshImages();
+      // neue Schwierigkeit sofort anwenden, aber kein schon gelöstes Bild wieder verdecken
+      if (shapeDirty && (game.state === 'ready' || (game.state === 'paused' && game.pausedFrom === 'running'))) {
         if (await loadCurrent()) setState('ready');
       }
       shapeDirty = false;
@@ -177,8 +185,27 @@
     return a;
   }
 
+  /** Bilder neu einlesen, ohne ein laufendes Spiel abzubrechen, solange dieselben Bilder da sind. */
+  async function refreshImages() {
+    imagesDirty = false;
+    const fresh = await DB.allImages();
+    const ids = new Set(fresh.map(r => r.id));
+    const same = game.list.length > 0 && game.state !== 'empty' &&
+      game.list.length === ids.size && game.list.every(id => ids.has(id));
+    if (!same) return buildPlaylist();
+    images = fresh;
+    if (game.rec) game.rec = images.find(r => r.id === game.rec.id) || game.rec;
+    if (!settings.shuffle && game.state === 'ready' && game.fresh) game.list = images.map(r => r.id);
+    if ($('#solution').classList.contains('show')) {
+      const t = solutionTitle();
+      if (t) $('#solutionText').textContent = t; else hideSolution();
+    }
+    updateHud();
+  }
+
   async function buildPlaylist() {
     imagesDirty = false;
+    playlistDirty = false;
     images = await DB.allImages();
     game.list = images.map(r => r.id);
     if (settings.shuffle) shuffleArray(game.list);
@@ -308,6 +335,7 @@
 
   async function restart() {
     if (settings.shuffle) shuffleArray(game.list);
+    else game.list = images.map(r => r.id); // geänderte Reihenfolge übernehmen
     game.pos = 0;
     game.fresh = true;
     if (await loadCurrent()) setState('ready');
@@ -471,16 +499,22 @@
   $('#btnRestart').addEventListener('click', restart);
 
   document.addEventListener('keydown', e => {
-    if (e.repeat) return;
     const target = e.target instanceof Element ? e.target : document.body;
     if (target.closest('input, select, textarea, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.repeat) {
+      // gehaltene Taste: nichts auslösen, auch keinen Klick auf einen fokussierten Button
+      if (currentView === 'game' && [' ', 'Enter', 'ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp'].includes(e.key)) e.preventDefault();
+      return;
+    }
+    // Leertaste/Enter steuern das Spiel, nicht den zuletzt angeklickten Button
+    if (currentView === 'game' && (e.key === ' ' || e.key === 'Enter') && target.closest('#view-game button')) target.blur();
     const k = e.key;
     if (k === 'f' || k === 'F') { toggleFullscreen(); e.preventDefault(); return; }
     if (k === 'm' || k === 'M') { toggleSound(); return; }
     if (currentView !== 'game') return;
     if (k === ' ') { playPressed(); e.preventDefault(); }
     else if (k === 'ArrowRight' || k === 'PageDown') { goNext(); e.preventDefault(); }
-    else if (k === 'Enter') { if (!target.closest('button')) { goNext(); e.preventDefault(); } }
+    else if (k === 'Enter') { goNext(); e.preventDefault(); }
     else if (k === 'ArrowLeft' || k === 'PageUp') { goPrev(); e.preventDefault(); }
     else if (k === 'a' || k === 'A') revealPressed();
     else if (k === 't' || k === 'T' || k === '+') hintPressed();
@@ -628,6 +662,7 @@
   const CAMERA_NAME = /^(img|dsc|dscn|dscf|pxl|mvimg|whatsapp|screenshot|bildschirmfoto|photo|foto|image|bild|p\d{5,}|\d{6,})/i;
 
   async function renderImages() {
+    await flushSaves();
     images = await DB.allImages();
     thumbUrls.forEach(u => URL.revokeObjectURL(u));
     thumbUrls = [];
@@ -722,6 +757,7 @@
   }
 
   async function move(idx, dir) {
+    await flushSaves();
     const j = idx + dir;
     if (j < 0 || j >= images.length) return;
     [images[idx], images[j]] = [images[j], images[idx]];
@@ -935,7 +971,7 @@
         applyLook();
         applySound();
         renderTeams();
-        if (data.logo) await setLogo(await (await fetch(data.logo)).blob());
+        await setLogo(data.logo ? await (await fetch(data.logo)).blob() : null);
       }
       const blobs = [];
       const titles = [];
@@ -971,7 +1007,7 @@
     const pf = $('#piecesField');
     pf.classList.toggle('disabled', !custom);
     pf.querySelector('input').disabled = !custom;
-    if (!custom) pf.querySelector('input').value = level().pieces;
+    pf.querySelector('input').value = level().pieces;
     const manual = settings.advance === 'manual';
     const field = $('#pauseAfterField');
     field.classList.toggle('disabled', manual);
@@ -996,7 +1032,7 @@
       setPath(settings, key, v);
       saveSettings();
       if (key.startsWith('colors.') || key === 'title') applyLook();
-      if (key === 'shuffle') imagesDirty = true;
+      if (key === 'shuffle') playlistDirty = true;
       if (key === 'pieces' || key === 'difficulty') { shapeDirty = true; updateWelcome(); }
       if (key === 'duration') updateWelcome();
       if (key === 'sound') applySound();
@@ -1032,7 +1068,7 @@
     applyLook();
     applySound();
     renderTeams();
-    imagesDirty = true;
+    playlistDirty = true;
   });
 
   /* ---------- Logo ---------- */
