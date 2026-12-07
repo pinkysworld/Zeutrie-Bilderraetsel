@@ -25,8 +25,10 @@ class Revealer {
   }
 
   setColors(colors) {
+    if (Object.keys(colors).every(k => this.colors[k] === colors[k])) return;
     Object.assign(this.colors, colors);
-    this.layout();
+    // beim Ziehen im Farbwähler kommen viele Änderungen kurz hintereinander: einmal pro Bild neu zeichnen
+    if (!this.colorRaf) this.colorRaf = requestAnimationFrame(() => { this.colorRaf = 0; this.layout(); });
   }
 
   /**

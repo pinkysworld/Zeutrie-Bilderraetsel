@@ -50,7 +50,7 @@ Wichtig:
 ## Starten
 
 ### Online
-Die App läuft über GitHub Pages: <http://minh.systems/Zeutrie-Bilderraetsel/>
+Die App läuft über GitHub Pages: <https://minh.systems/Zeutrie-Bilderraetsel/>
 
 ### Lokal
 Beliebigen statischen Webserver im Projektordner starten, z. B.:

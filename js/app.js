@@ -166,6 +166,9 @@
     url: null,
     rec: null,
     loadSeq: 0,
+    busy: false,
+    scored: false,
+    broken: new Set(), // Bilder, die sich nicht laden ließen
   };
   let images = [];
 
@@ -175,7 +178,33 @@
     document.body.dataset.welcome = (s === 'ready' && game.pos === 0 && game.fresh) ? '1' : '0';
     updateHud();
     wake();
+    updateWakeLock();
   }
+
+  // Bildschirm während des Spiels wach halten (bei automatischem Ablauf berührt niemand Maus oder Tastatur)
+  let wakeLock = null;
+  let wakeLockBusy = false;
+  async function updateWakeLock() {
+    if (!('wakeLock' in navigator) || wakeLockBusy) return;
+    wakeLockBusy = true;
+    try {
+      for (;;) {
+        const want = document.visibilityState === 'visible' && ['running', 'revealed', 'paused'].includes(game.state);
+        if (want === !!wakeLock) break;
+        if (want) {
+          const lock = await navigator.wakeLock.request('screen');
+          lock.addEventListener('release', () => { if (wakeLock === lock) wakeLock = null; });
+          wakeLock = lock;
+        } else {
+          const lock = wakeLock;
+          wakeLock = null;
+          await lock.release();
+        }
+      }
+    } catch { /* nicht erlaubt (z. B. Energiesparmodus): dann eben ohne */ }
+    finally { wakeLockBusy = false; }
+  }
+  document.addEventListener('visibilitychange', () => updateWakeLock());
 
   function shuffleArray(a) {
     for (let i = a.length - 1; i > 0; i--) {
@@ -185,17 +214,38 @@
     return a;
   }
 
-  /** Bilder neu einlesen, ohne ein laufendes Spiel abzubrechen, solange dieselben Bilder da sind. */
+  /**
+   * Bilder neu einlesen, ohne ein angefangenes Spiel abzubrechen: gelöschte Bilder fallen heraus,
+   * neue kommen hinten dazu, die Position bleibt erhalten.
+   */
   async function refreshImages() {
     imagesDirty = false;
     const fresh = await DB.allImages();
     const ids = new Set(fresh.map(r => r.id));
-    const same = game.list.length > 0 && game.state !== 'empty' &&
-      game.list.length === ids.size && game.list.every(id => ids.has(id));
-    if (!same) return buildPlaylist();
+    const same = game.list.length === ids.size && game.list.every(id => ids.has(id));
+    const started = game.list.length > 0 && !['empty', 'end'].includes(game.state) && !(game.state === 'ready' && game.fresh);
+    if (!same && !started) return buildPlaylist();
     images = fresh;
+    const curId = game.list[game.pos];
+    if (!started) {
+      if (!settings.shuffle && game.state === 'ready') game.list = images.map(r => r.id); // geänderte Reihenfolge
+    } else if (!same) {
+      const before = game.list.slice(0, game.pos).filter(id => ids.has(id)).length;
+      const kept = game.list.filter(id => ids.has(id));
+      const known = new Set(kept);
+      const added = images.map(r => r.id).filter(id => !known.has(id) && !game.broken.has(id));
+      if (settings.shuffle) shuffleArray(added);
+      game.list = kept.concat(added);
+      if (!game.list.length) return buildPlaylist();
+      game.pos = ids.has(curId) ? game.list.indexOf(curId) : Math.min(before, game.list.length - 1);
+      updateWelcome();
+    }
+    if (game.list[game.pos] !== curId) {
+      // aktuelles Bild gelöscht oder anderes erstes Bild: neu laden
+      if (await loadCurrent()) setState('ready');
+      return;
+    }
     if (game.rec) game.rec = images.find(r => r.id === game.rec.id) || game.rec;
-    if (!settings.shuffle && game.state === 'ready' && game.fresh) game.list = images.map(r => r.id);
     if ($('#solution').classList.contains('show')) {
       const t = solutionTitle();
       if (t) $('#solutionText').textContent = t; else hideSolution();
@@ -240,6 +290,7 @@
     if (!img.naturalWidth) {
       URL.revokeObjectURL(url);
       await info(`Das Bild „${rec.title || 'ohne Titel'}“ konnte nicht geladen werden und wird übersprungen.`);
+      game.broken.add(rec.id);
       game.list.splice(game.pos, 1);
       if (!game.list.length) { revealer.clear(); setState('empty'); return false; }
       game.pos = Math.min(game.pos, game.list.length - 1);
@@ -313,7 +364,14 @@
   }
   const solutionDelay = () => (solutionTitle() ? SOLUTION_DELAY : 0);
 
-  async function goNext() {
+  /** Bildwechsel nacheinander ausführen: solange ein Bild lädt, zählen weitere Klicks nicht. */
+  async function busy(fn) {
+    if (game.busy) return;
+    game.busy = true;
+    try { await fn(); } finally { game.busy = false; }
+  }
+
+  const goNext = () => busy(async () => {
     if (!game.list.length || game.state === 'end') return;
     if (game.pos < game.list.length - 1) {
       game.pos++;
@@ -325,23 +383,33 @@
       return;
     }
     if (await loadCurrent()) start();
-  }
+  });
 
-  async function goPrev() {
-    if (!game.list.length || game.pos === 0) return;
+  const goPrev = () => busy(async () => {
+    if (!game.list.length || game.pos === 0 || game.state === 'end') return;
     game.pos--;
     if (await loadCurrent()) setState('ready');
-  }
+  });
 
-  async function restart() {
+  const restart = () => busy(async () => {
+    // Neue Runde: Punkte der letzten Runde behalten oder auf 0 setzen?
+    if (teamList().length && scores.some(v => v > 0)) {
+      const choice = await ask('Neue Runde: Wie soll es mit dem Punktestand weitergehen?', [
+        { label: 'Punkte behalten', value: 'keep' },
+        { label: 'Punkte auf 0 setzen', value: 'reset', style: 'primary' },
+      ]);
+      if (!choice) return;
+      if (choice === 'reset') { scores = []; scoreHistory = []; saveScores(); renderTeams(); }
+    }
     if (settings.shuffle) shuffleArray(game.list);
     else game.list = images.map(r => r.id); // geänderte Reihenfolge übernehmen
     game.pos = 0;
     game.fresh = true;
     if (await loadCurrent()) setState('ready');
-  }
+  });
 
   function showEnd() {
+    game.loadSeq++; // ein noch ladendes Bild nicht mehr starten
     hideSolution();
     const n = game.list.length;
     $('#endInfo').textContent = `Alle ${n} ${n === 1 ? 'Bild wurde' : 'Bilder wurden'} aufgedeckt.`;
@@ -489,14 +557,16 @@
   }
   setInterval(tick, 100);
 
-  $('#btnPlay').addEventListener('click', playPressed);
-  $('#btnBigStart').addEventListener('click', start);
-  $('#btnWelcomeStart').addEventListener('click', start);
+  // Doppelklick zählt als ein Klick (sonst: Start und gleich wieder Anhalten, oder ein Bild übersprungen)
+  const single = fn => e => { if (e.detail > 1) return; fn(); };
+  $('#btnPlay').addEventListener('click', single(playPressed));
+  $('#btnBigStart').addEventListener('click', single(start));
+  $('#btnWelcomeStart').addEventListener('click', single(start));
   $('#btnReveal').addEventListener('click', revealPressed);
   $('#btnHint').addEventListener('click', hintPressed);
-  $('#btnNext').addEventListener('click', goNext);
-  $('#btnPrev').addEventListener('click', goPrev);
-  $('#btnRestart').addEventListener('click', restart);
+  $('#btnNext').addEventListener('click', single(goNext));
+  $('#btnPrev').addEventListener('click', single(goPrev));
+  $('#btnRestart').addEventListener('click', single(restart));
 
   document.addEventListener('keydown', e => {
     const target = e.target instanceof Element ? e.target : document.body;
@@ -507,7 +577,7 @@
       return;
     }
     // Leertaste/Enter steuern das Spiel, nicht den zuletzt angeklickten Button
-    if (currentView === 'game' && (e.key === ' ' || e.key === 'Enter') && target.closest('#view-game button')) target.blur();
+    if (currentView === 'game' && (e.key === ' ' || e.key === 'Enter') && target.closest('button')) target.closest('button').blur();
     const k = e.key;
     if (k === 'f' || k === 'F') { toggleFullscreen(); e.preventDefault(); return; }
     if (k === 'm' || k === 'M') { toggleSound(); return; }
@@ -783,7 +853,8 @@
 
   async function decodeFile(file) {
     if (window.createImageBitmap) {
-      try { return await createImageBitmap(file); } catch { /* Ersatzweg unten */ }
+      // Drehung aus den Kameradaten (EXIF) übernehmen, damit Handyfotos nicht quer liegen
+      try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* Ersatzweg unten */ }
     }
     const url = URL.createObjectURL(file);
     try {
@@ -821,19 +892,27 @@
     return Array.from(files).filter(f => (f.type ? f.type.startsWith('image/') : IMAGE_EXT.test(f.name))).sort(byName);
   }
 
-  async function addFiles(list, titles) {
+  /**
+   * Bilder verkleinern und speichern. keepJpeg: JPEGs, die schon klein genug sind, unverändert übernehmen
+   * (beim Laden einer Sicherung, sonst verlöre jedes Bild bei jedem Durchlauf etwas Qualität).
+   */
+  async function addFiles(list, titles, { keepJpeg = false } = {}) {
     if (!list.length) return;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     const status = $('#uploadStatus');
     const existing = await DB.allImages();
     let order = existing.reduce((m, r) => Math.max(m, r.order), -1) + 1;
     const failed = [];
+    let quotaMissing = 0; // Anzahl Bilder, die wegen vollem Speicher fehlen
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
       status.textContent = `Verarbeite Bild ${i + 1} von ${list.length} …`;
       try {
         const src = await decodeFile(f);
-        const full = await scaleToBlob(src, 1920, 'image/jpeg', 0.9, '#ffffff');
+        const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+        const full = keepJpeg && f.type === 'image/jpeg' && Math.max(w, h) <= 1920
+          ? { blob: f, width: w, height: h }
+          : await scaleToBlob(src, 1920, 'image/jpeg', 0.9, '#ffffff');
         const thumb = await scaleToBlob(src, 480, 'image/jpeg', 0.8, '#ffffff');
         if (src.close) src.close();
         await DB.addImage({
@@ -847,12 +926,14 @@
         });
       } catch (err) {
         console.warn(err);
+        if (err && err.name === 'QuotaExceededError') { quotaMissing = list.length - i; break; } // weitere passen auch nicht
         failed.push(f.name || `Bild ${i + 1}`);
       }
     }
-    const ok = list.length - failed.length;
+    const ok = list.length - failed.length - quotaMissing;
     status.textContent = `✓ ${ok} ${ok === 1 ? 'Bild' : 'Bilder'} hinzugefügt.` +
-      (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann der Browser nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '');
+      (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann der Browser nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '') +
+      (quotaMissing ? ` Der Speicher des Browsers ist voll: ${quotaMissing} ${quotaMissing === 1 ? 'Bild wurde' : 'Bilder wurden'} nicht gespeichert. Bitte einige Bilder löschen oder auf einem Gerät mit mehr freiem Speicher arbeiten.` : '');
     imagesDirty = true;
     renderImages();
   }
@@ -944,6 +1025,8 @@
     }
   });
 
+  const isImageData = s => typeof s === 'string' && /^data:image\/[\w.+-]+;base64,/i.test(s);
+
   $('#importInput').addEventListener('change', async e => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -967,19 +1050,23 @@
       if (data.settings && await confirmDlg('Auch Einstellungen, Farben und Logo aus der Sicherung übernehmen?', 'Übernehmen')) {
         settings = mergeSettings(data.settings);
         saveSettings();
+        playlistDirty = true; // Reihenfolge und Schwierigkeit können sich geändert haben
         fillSettingsForm();
         applyLook();
         applySound();
         renderTeams();
-        await setLogo(data.logo ? await (await fetch(data.logo)).blob() : null);
+        await setLogo(isImageData(data.logo) ? await (await fetch(data.logo)).blob() : null);
       }
       const blobs = [];
       const titles = [];
       for (const im of data.images) {
-        blobs.push(new File([await (await fetch(im.data)).blob()], 'bild.jpg', { type: 'image/jpeg' }));
-        titles.push(im.title || '');
+        if (!im || !isImageData(im.data)) continue; // nur eingebettete Bilder, keine fremden Adressen
+        const blob = await (await fetch(im.data)).blob();
+        blobs.push(new File([blob], 'bild', { type: blob.type }));
+        titles.push(typeof im.title === 'string' ? im.title.trim() : '');
       }
-      await addFiles(blobs, titles);
+      if (!blobs.length) { status.textContent = 'In der Sicherung wurden keine Bilder gefunden.'; return; }
+      await addFiles(blobs, titles, { keepJpeg: true });
     } catch (err) {
       status.textContent = 'Sicherung konnte nicht geladen werden: ' + err.message;
     }
@@ -1113,6 +1200,13 @@
   renderTeams();
   showLogo(null);
   DB.getAsset('logo').then(b => showLogo(b || null)).catch(() => {});
+  // Über HTTPS weiterleiten: nur dort darf die Seite den Bildschirm wach halten. Bilder sind je Adresse
+  // getrennt gespeichert, daher nur weiterleiten, wenn unter der http-Adresse noch keine Bilder liegen.
+  if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    DB.allImages().then(list => {
+      if (!list.length) location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+    }).catch(() => {});
+  }
   buildPlaylist().catch(err => {
     console.error(err);
     info('Der Bildspeicher des Browsers ist nicht verfügbar (z. B. im privaten Fenster). Bitte die Seite in einem normalen Browserfenster öffnen.');
