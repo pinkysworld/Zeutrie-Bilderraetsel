@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zeutrie-Bilderrätsel</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23c8873a'/%3E%3Cpath d='M8 8h22l-6 20 14 8-8 20H8z' fill='%233a2d25'/%3E%3Ctext x='44' y='42' font-size='30' font-family='Arial' font-weight='bold' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-view="game" data-state="empty">
+  <header class="topbar">
+    <div class="brand">
+      <img id="logo" alt="" hidden>
+      <h1 id="appTitle">Zeutrie-Bilderrätsel</h1>
+    </div>
+    <nav class="tabs" aria-label="Bereiche">
+      <button class="tab active" data-view="game">Spielen</button>
+      <button class="tab" data-view="images">Bilder</button>
+      <button class="tab" data-view="settings">Einstellungen</button>
+    </nav>
+    <button class="icon-btn" id="btnFullscreen" title="Vollbild (F)" aria-label="Vollbild">⛶</button>
+  </header>
+
+  <!-- ============ SPIEL ============ -->
+  <main class="view" id="view-game">
+    <div class="stage" id="stage">
+      <div class="overlay overlay-empty">
+        <div class="card-msg">
+          <h2>Noch keine Bilder</h2>
+          <p>Laden Sie unter „Bilder“ Ihre Fotos hoch – danach kann das Rätsel beginnen.</p>
+          <button class="btn primary" data-goto="images">Bilder hochladen</button>
+        </div>
+      </div>
+      <button class="overlay overlay-start" id="btnBigStart" aria-label="Start">
+        <span class="big-play">▶</span>
+        <span class="big-hint">Start – Leertaste</span>
+      </button>
+      <div class="overlay overlay-paused"><span class="paused-label">Pause</span></div>
+      <div class="solution" id="solution"><span id="solutionText"></span></div>
+      <div class="overlay overlay-end">
+        <div class="card-msg">
+          <h2>Alle Bilder gezeigt</h2>
+          <p id="endInfo"></p>
+          <button class="btn primary" id="btnRestart">Von vorn beginnen</button>
+        </div>
+      </div>
+    </div>
+    <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="controls">
+      <div class="hud" id="counter">–</div>
+      <div class="buttons">
+        <button class="btn" id="btnPrev" title="Vorheriges Bild (←)">⏮ Zurück</button>
+        <button class="btn primary" id="btnPlay" title="Start / Pause (Leertaste)">▶ Start</button>
+        <button class="btn" id="btnReveal" title="Sofort auflösen (A)">Auflösen</button>
+        <button class="btn" id="btnNext" title="Nächstes Bild (→)">Nächstes Bild ⏭</button>
+      </div>
+      <div class="hud hud-right" id="timer"></div>
+    </div>
+  </main>
+
+  <!-- ============ BILDER ============ -->
+  <main class="view" id="view-images" hidden>
+    <div class="page">
+      <section class="panel">
+        <h2>Bilder hochladen</h2>
+        <label class="dropzone" id="dropzone">
+          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+          <strong>Bilder hierher ziehen</strong>
+          <span>oder klicken, um Dateien auszuwählen (JPG, PNG, WebP …)</span>
+        </label>
+        <p class="hint" id="uploadStatus"></p>
+        <p class="hint">Die Bilder werden nur in diesem Browser auf diesem Gerät gespeichert. Mit „Sicherung speichern“
+          lässt sich die komplette Sammlung als Datei sichern und auf einem anderen Gerät wieder laden.
+          Der Bildtitel wird nach dem Aufdecken als Lösung angezeigt.</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Meine Bilder <span class="muted" id="imageCount"></span></h2>
+          <div class="row-buttons">
+            <button class="btn" id="btnExport">Sicherung speichern</button>
+            <label class="btn">Sicherung laden<input type="file" id="importInput" accept=".json,application/json" hidden></label>
+            <button class="btn danger" id="btnDeleteAll">Alle löschen</button>
+          </div>
+        </div>
+        <p class="hint" id="storageInfo"></p>
+        <ul class="image-grid" id="imageGrid"></ul>
+      </section>
+    </div>
+  </main>
+
+  <!-- ============ EINSTELLUNGEN ============ -->
+  <main class="view" id="view-settings" hidden>
+    <div class="page">
+      <section class="panel">
+        <h2>Ablauf</h2>
+        <div class="form-grid">
+          <label>Aufdeckdauer pro Bild (Sekunden)
+            <input type="number" min="3" max="300" step="1" data-setting="duration">
+          </label>
+          <label>Anzahl der Teile
+            <input type="number" min="4" max="120" step="1" data-setting="pieces">
+          </label>
+          <label>Form der Teile
+            <select data-setting="shape">
+              <option value="shards">Scherben</option>
+              <option value="hex">Waben</option>
+              <option value="tiles">Kacheln</option>
+            </select>
+          </label>
+          <label>Nächstes Bild
+            <select data-setting="advance">
+              <option value="auto">automatisch</option>
+              <option value="manual">per Button</option>
+            </select>
+          </label>
+          <label>Lösung anzeigen vor dem nächsten Bild (Sekunden, nur automatisch)
+            <input type="number" min="1" max="120" step="1" data-setting="pauseAfter">
+          </label>
+          <label class="check"><input type="checkbox" data-setting="shuffle"> Bilder in zufälliger Reihenfolge</label>
+          <label class="check"><input type="checkbox" data-setting="loop"> Nach dem letzten Bild von vorn beginnen</label>
+          <label class="check"><input type="checkbox" data-setting="showSolution"> Bildtitel als Lösung einblenden</label>
+          <label class="check"><input type="checkbox" data-setting="showTimer"> Restzeit anzeigen</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Farben</h2>
+          <div class="row-buttons" id="presets">
+            <button class="btn" data-preset="holz">Holz</button>
+            <button class="btn" data-preset="nacht">Nacht</button>
+            <button class="btn" data-preset="hell">Hell</button>
+            <button class="btn" data-preset="gruen">Grün</button>
+          </div>
+        </div>
+        <div class="color-grid">
+          <label><input type="color" data-setting="colors.bg"> Hintergrund</label>
+          <label><input type="color" data-setting="colors.panel"> Flächen</label>
+          <label><input type="color" data-setting="colors.accent"> Akzent / Buttons</label>
+          <label><input type="color" data-setting="colors.text"> Schrift</label>
+          <label><input type="color" data-setting="colors.cover"> Abdeckung</label>
+          <label><input type="color" data-setting="colors.lines"> Fugen zwischen Teilen</label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Darstellung</h2>
+        <div class="form-grid">
+          <label>Titel
+            <input type="text" maxlength="60" data-setting="title">
+          </label>
+          <div class="logo-field">
+            <span>Logo (optional)</span>
+            <div class="row-buttons">
+              <label class="btn">Logo wählen<input type="file" id="logoInput" accept="image/*" hidden></label>
+              <button class="btn" id="btnLogoRemove">Logo entfernen</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Tastatur</h2>
+        <p class="hint"><kbd>Leertaste</kbd> Start/Pause · <kbd>→</kbd> nächstes Bild · <kbd>←</kbd> vorheriges Bild ·
+          <kbd>A</kbd> auflösen · <kbd>F</kbd> Vollbild</p>
+        <button class="btn danger" id="btnResetSettings">Alle Einstellungen zurücksetzen</button>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/db.js"></script>
+  <script src="js/reveal.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
