@@ -2,175 +2,272 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e1412">
   <title>Zeutrie-Bilderrätsel</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23c8873a'/%3E%3Cpath d='M8 8h22l-6 20 14 8-8 20H8z' fill='%233a2d25'/%3E%3Ctext x='44' y='42' font-size='30' font-family='Arial' font-weight='bold' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23d32f2f'/%3E%3Cstop offset='1' stop-color='%23fbc02d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M32 3l25 14.5v29L32 61 7 46.5v-29z' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-size='30' font-family='Arial' font-weight='bold' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-view="game" data-state="empty">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-fs" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fs-exit" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </svg>
+
   <header class="topbar">
     <div class="brand">
-      <img id="logo" alt="" hidden>
-      <h1 id="appTitle">Zeutrie-Bilderrätsel</h1>
+      <img class="logo" alt="" hidden>
+      <h1 class="app-title">Zeutrie-Bilderrätsel</h1>
     </div>
-    <nav class="tabs" aria-label="Bereiche">
-      <button class="tab active" data-view="game">Spielen</button>
-      <button class="tab" data-view="images">Bilder</button>
-      <button class="tab" data-view="settings">Einstellungen</button>
+    <nav class="tabs" role="tablist" aria-label="Bereiche">
+      <button class="tab active" role="tab" aria-selected="true" aria-controls="view-game" data-view="game">Spielen</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="view-images" data-view="images">Bilder</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="view-settings" data-view="settings">Einstellungen</button>
     </nav>
-    <button class="icon-btn" id="btnFullscreen" title="Vollbild (F)" aria-label="Vollbild">⛶</button>
+    <button class="icon-btn" id="btnFullscreen" title="Vollbild (F)" aria-label="Vollbild">
+      <svg aria-hidden="true"><use href="#i-fs"/></svg>
+    </button>
   </header>
 
-  <!-- ============ SPIEL ============ -->
-  <main class="view" id="view-game">
-    <div class="stage" id="stage">
-      <div class="overlay overlay-empty">
-        <div class="card-msg">
-          <h2>Noch keine Bilder</h2>
-          <p>Laden Sie unter „Bilder“ Ihre Fotos hoch – danach kann das Rätsel beginnen.</p>
-          <button class="btn primary" data-goto="images">Bilder hochladen</button>
-        </div>
-      </div>
-      <button class="overlay overlay-start" id="btnBigStart" aria-label="Start">
-        <span class="big-play">▶</span>
-        <span class="big-hint">Start – Leertaste</span>
-      </button>
-      <div class="overlay overlay-paused"><span class="paused-label">Pause</span></div>
-      <div class="solution" id="solution"><span id="solutionText"></span></div>
-      <div class="overlay overlay-end">
-        <div class="card-msg">
-          <h2>Alle Bilder gezeigt</h2>
-          <p id="endInfo"></p>
-          <button class="btn primary" id="btnRestart">Von vorn beginnen</button>
-        </div>
-      </div>
-    </div>
-    <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
-    <div class="controls">
-      <div class="hud" id="counter">–</div>
-      <div class="buttons">
-        <button class="btn" id="btnPrev" title="Vorheriges Bild (←)">⏮ Zurück</button>
-        <button class="btn primary" id="btnPlay" title="Start / Pause (Leertaste)">▶ Start</button>
-        <button class="btn" id="btnReveal" title="Sofort auflösen (A)">Auflösen</button>
-        <button class="btn" id="btnNext" title="Nächstes Bild (→)">Nächstes Bild ⏭</button>
-      </div>
-      <div class="hud hud-right" id="timer"></div>
-    </div>
-  </main>
+  <main>
+    <!-- ============ SPIEL ============ -->
+    <section class="view" id="view-game" role="tabpanel" aria-label="Spielen">
+      <div class="stage" id="stage">
+        <div class="stage-brand" aria-hidden="true"><img class="logo" alt="" hidden><span class="app-title"></span></div>
 
-  <!-- ============ BILDER ============ -->
-  <main class="view" id="view-images" hidden>
-    <div class="page">
-      <section class="panel">
-        <h2>Bilder hochladen</h2>
-        <label class="dropzone" id="dropzone">
-          <input type="file" id="fileInput" accept="image/*" multiple hidden>
-          <strong>Bilder hierher ziehen</strong>
-          <span>oder klicken, um Dateien auszuwählen (JPG, PNG, WebP …)</span>
-        </label>
-        <p class="hint" id="uploadStatus"></p>
-        <p class="hint">Die Bilder werden nur in diesem Browser auf diesem Gerät gespeichert. Mit „Sicherung speichern“
-          lässt sich die komplette Sammlung als Datei sichern und auf einem anderen Gerät wieder laden.
-          Der Bildtitel wird nach dem Aufdecken als Lösung angezeigt.</p>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Meine Bilder <span class="muted" id="imageCount"></span></h2>
-          <div class="row-buttons">
-            <button class="btn" id="btnExport">Sicherung speichern</button>
-            <label class="btn">Sicherung laden<input type="file" id="importInput" accept=".json,application/json" hidden></label>
-            <button class="btn danger" id="btnDeleteAll">Alle löschen</button>
+        <div class="overlay overlay-empty">
+          <div class="card-msg">
+            <h2>Noch keine Bilder</h2>
+            <p>Laden Sie unter „Bilder“ Ihre Fotos hoch. Danach kann das Rätsel beginnen.</p>
+            <button class="btn primary big" data-goto="images">Bilder hochladen</button>
           </div>
         </div>
-        <p class="hint" id="storageInfo"></p>
-        <ul class="image-grid" id="imageGrid"></ul>
-      </section>
-    </div>
-  </main>
 
-  <!-- ============ EINSTELLUNGEN ============ -->
-  <main class="view" id="view-settings" hidden>
-    <div class="page">
-      <section class="panel">
-        <h2>Ablauf</h2>
-        <div class="form-grid">
-          <label>Aufdeckdauer pro Bild (Sekunden)
-            <input type="number" min="3" max="300" step="1" data-setting="duration">
-          </label>
-          <label>Anzahl der Teile
-            <input type="number" min="4" max="120" step="1" data-setting="pieces">
-          </label>
-          <label>Form der Teile
-            <select data-setting="shape">
-              <option value="shards">Scherben</option>
-              <option value="hex">Waben</option>
-              <option value="tiles">Kacheln</option>
-            </select>
-          </label>
-          <label>Nächstes Bild
-            <select data-setting="advance">
-              <option value="auto">automatisch</option>
-              <option value="manual">per Button</option>
-            </select>
-          </label>
-          <label>Lösung anzeigen vor dem nächsten Bild (Sekunden, nur automatisch)
-            <input type="number" min="1" max="120" step="1" data-setting="pauseAfter">
-          </label>
-          <label class="check"><input type="checkbox" data-setting="shuffle"> Bilder in zufälliger Reihenfolge</label>
-          <label class="check"><input type="checkbox" data-setting="loop"> Nach dem letzten Bild von vorn beginnen</label>
-          <label class="check"><input type="checkbox" data-setting="showSolution"> Bildtitel als Lösung einblenden</label>
-          <label class="check"><input type="checkbox" data-setting="showTimer"> Restzeit anzeigen</label>
-        </div>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head">
-          <h2>Farben</h2>
-          <div class="row-buttons" id="presets">
-            <button class="btn" data-preset="holz">Holz</button>
-            <button class="btn" data-preset="nacht">Nacht</button>
-            <button class="btn" data-preset="hell">Hell</button>
-            <button class="btn" data-preset="gruen">Grün</button>
+        <div class="overlay overlay-welcome">
+          <div class="welcome">
+            <img class="logo welcome-logo" alt="" hidden>
+            <h2 class="app-title welcome-title"></h2>
+            <p class="welcome-sub" id="welcomeSub"></p>
+            <button class="btn primary huge" id="btnWelcomeStart">▶&nbsp; Rätsel starten</button>
+            <p class="welcome-hint">oder Leertaste drücken</p>
           </div>
         </div>
-        <div class="color-grid">
-          <label><input type="color" data-setting="colors.bg"> Hintergrund</label>
-          <label><input type="color" data-setting="colors.panel"> Flächen</label>
-          <label><input type="color" data-setting="colors.accent"> Akzent / Buttons</label>
-          <label><input type="color" data-setting="colors.text"> Schrift</label>
-          <label><input type="color" data-setting="colors.cover"> Abdeckung</label>
-          <label><input type="color" data-setting="colors.lines"> Fugen zwischen Teilen</label>
-        </div>
-      </section>
 
-      <section class="panel">
-        <h2>Darstellung</h2>
-        <div class="form-grid">
-          <label>Titel
-            <input type="text" maxlength="60" data-setting="title">
+        <button class="overlay overlay-start" id="btnBigStart" aria-label="Aufdecken starten">
+          <span class="big-play" aria-hidden="true">▶</span>
+          <span class="big-hint">Start – Leertaste</span>
+        </button>
+
+        <div class="pause-badge" aria-hidden="true">⏸ Angehalten</div>
+        <div class="solution" id="solution" aria-live="polite"><span id="solutionText"></span></div>
+
+        <div class="overlay overlay-end">
+          <div class="card-msg end-card">
+            <img class="logo end-logo" alt="" hidden>
+            <h2>Geschafft!</h2>
+            <p id="endInfo"></p>
+            <ol class="ranking" id="ranking" hidden></ol>
+            <button class="btn primary big" id="btnRestart">↻ Noch einmal spielen</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="scoreboard" id="scoreboard" hidden>
+        <span class="score-value" id="scoreValue"></span>
+        <div class="teams" id="teams"></div>
+        <button class="btn small" id="btnUndoScore" title="Letzte Punktevergabe zurücknehmen">↶ Rückgängig</button>
+      </div>
+
+      <div class="progress" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+      <div class="controls" id="controls">
+        <div class="hud" id="counter">–</div>
+        <div class="buttons">
+          <button class="btn" id="btnPrev" title="Vorheriges Bild (←)">⏮ Zurück</button>
+          <button class="btn primary" id="btnPlay" title="Start / Anhalten (Leertaste)">▶ Start</button>
+          <button class="btn" id="btnHint" title="Ein weiteres Teil aufdecken (T oder +)" hidden>+1 Teil</button>
+          <button class="btn" id="btnReveal" title="Ganzes Bild zeigen (A)">Auflösen</button>
+          <button class="btn" id="btnNext" title="Nächstes Bild (→)">Nächstes Bild ⏭</button>
+        </div>
+        <div class="hud-right">
+          <span class="timer" id="timer" aria-live="off"></span>
+          <button class="icon-btn" id="btnSound" title="Ton an/aus (M)" aria-label="Ton an/aus" aria-pressed="true">
+            <svg aria-hidden="true"><use href="#i-sound"/></svg>
+          </button>
+          <button class="icon-btn fs-only" id="btnExitFs" title="Vollbild beenden (F)" aria-label="Vollbild beenden">
+            <svg aria-hidden="true"><use href="#i-fs-exit"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ BILDER ============ -->
+    <section class="view" id="view-images" role="tabpanel" aria-label="Bilder" hidden>
+      <div class="page">
+        <section class="panel">
+          <h2>Bilder hinzufügen</h2>
+          <div class="row-buttons upload-buttons">
+            <label class="btn primary">Ganzen Ordner wählen<input class="sr-only" type="file" id="folderInput" webkitdirectory directory multiple></label>
+            <label class="btn">Einzelne Bilder wählen<input class="sr-only" type="file" id="fileInput" accept="image/*" multiple></label>
+          </div>
+          <label class="dropzone" id="dropzone">
+            <input class="sr-only" type="file" id="fileInputDrop" accept="image/*" multiple>
+            <strong>Bilder oder einen Ordner hierher ziehen</strong>
+            <span>JPG, PNG oder WebP. Große Fotos werden automatisch verkleinert.</span>
           </label>
-          <div class="logo-field">
-            <span>Logo (optional)</span>
+          <p class="status" id="uploadStatus" role="status" aria-live="polite"></p>
+          <p class="hint">Tipp: Der <strong>Titel</strong> unter jedem Bild ist die Lösung, die nach dem Aufdecken erscheint.
+            Die Bilder bleiben nur in diesem Browser auf diesem Gerät gespeichert. Mit <strong>„Sicherung speichern“</strong>
+            nehmen Sie die ganze Sammlung als Datei mit auf ein anderes Gerät.</p>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Meine Bilder <span class="muted" id="imageCount"></span></h2>
             <div class="row-buttons">
-              <label class="btn">Logo wählen<input type="file" id="logoInput" accept="image/*" hidden></label>
-              <button class="btn" id="btnLogoRemove">Logo entfernen</button>
+              <button class="btn" id="btnExport">Sicherung speichern</button>
+              <label class="btn">Sicherung laden<input class="sr-only" type="file" id="importInput" accept=".json,application/json"></label>
+              <button class="btn danger" id="btnDeleteAll">Alle löschen</button>
             </div>
           </div>
-        </div>
-      </section>
+          <p class="hint" id="storageInfo"></p>
+          <p class="status warn" id="titleWarning" hidden></p>
+          <div class="empty-list" id="emptyList" hidden>
+            Noch keine Bilder vorhanden. Wählen Sie oben einen Ordner, ziehen Sie Fotos hinein oder laden Sie eine Sicherung.
+          </div>
+          <ul class="image-grid" id="imageGrid"></ul>
+        </section>
+      </div>
+    </section>
 
-      <section class="panel">
-        <h2>Tastatur</h2>
-        <p class="hint"><kbd>Leertaste</kbd> Start/Pause · <kbd>→</kbd> nächstes Bild · <kbd>←</kbd> vorheriges Bild ·
-          <kbd>A</kbd> auflösen · <kbd>F</kbd> Vollbild</p>
-        <button class="btn danger" id="btnResetSettings">Alle Einstellungen zurücksetzen</button>
-      </section>
-    </div>
+    <!-- ============ EINSTELLUNGEN ============ -->
+    <section class="view" id="view-settings" role="tabpanel" aria-label="Einstellungen" hidden>
+      <div class="page">
+        <section class="panel">
+          <h2>Ablauf</h2>
+          <p class="hint top">Leicht: Kacheln fallen zufällig und anfangs zügig. Mittel: die Ränder eher zuerst.
+            Schwer: kleine Kacheln, die Bildmitte kommt fast immer zuletzt.</p>
+          <div class="form-grid">
+            <label>Aufdeckdauer pro Bild (Sekunden)
+              <input type="number" min="3" max="300" step="1" data-setting="duration">
+            </label>
+            <label>Schwierigkeit
+              <select data-setting="difficulty">
+                <option value="easy">Leicht – ca. 30 große Kacheln</option>
+                <option value="medium">Mittel – ca. 50 Kacheln</option>
+                <option value="hard">Schwer – ca. 80 kleine Kacheln</option>
+                <option value="custom">Eigene Anzahl</option>
+              </select>
+            </label>
+            <label id="piecesField">Anzahl der Sechseck-Kacheln
+              <input type="number" min="10" max="150" step="1" data-setting="pieces">
+            </label>
+            <label>Nächstes Bild
+              <select data-setting="advance">
+                <option value="auto">automatisch</option>
+                <option value="manual">per Button</option>
+              </select>
+            </label>
+            <label id="pauseAfterField">Lösung zeigen, bevor es weitergeht (Sekunden)
+              <input type="number" min="1" max="120" step="1" data-setting="pauseAfter">
+            </label>
+          </div>
+          <div class="check-grid">
+            <label class="check"><input type="checkbox" data-setting="shuffle"> Bilder in zufälliger Reihenfolge</label>
+            <label class="check"><input type="checkbox" data-setting="loop"> Nach dem letzten Bild von vorn beginnen</label>
+            <label class="check"><input type="checkbox" data-setting="showSolution"> Bildtitel als Lösung einblenden</label>
+            <label class="check"><input type="checkbox" data-setting="showTimer"> Restzeit anzeigen</label>
+            <label class="check"><input type="checkbox" data-setting="sound"> Töne abspielen</label>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Punkte für Teams <span class="muted">(optional)</span></h2>
+          <p class="hint top">Wer früh richtig rät, bekommt mehr Punkte: so viele, wie noch Kacheln verdeckt sind.
+            Den Rateversuch mit der Leertaste anhalten, bei richtiger Antwort das Team anklicken (oder Taste 1–4).</p>
+          <div class="form-grid wide">
+            <label>Anzahl der Teams
+              <select data-setting="teams">
+                <option value="0">keine Punkte</option>
+                <option value="2">2 Teams</option>
+                <option value="3">3 Teams</option>
+                <option value="4">4 Teams</option>
+              </select>
+            </label>
+            <label>Teamnamen (durch Komma getrennt)
+              <input type="text" maxlength="120" data-setting="teamNames" placeholder="Tisch 1, Tisch 2, Tisch 3, Tisch 4">
+            </label>
+          </div>
+          <button class="btn" id="btnResetScores">Punktestand auf 0 setzen</button>
+        </section>
+
+        <section class="panel">
+          <h2>Farben</h2>
+          <div class="presets" id="presets"></div>
+          <div class="color-grid">
+            <label><input type="color" data-setting="colors.cover"> Kacheln: Farbe 1 (oben links)</label>
+            <label><input type="color" data-setting="colors.cover2"> Kacheln: Farbe 2 (unten rechts)</label>
+            <label><input type="color" data-setting="colors.lines"> Fugen zwischen den Kacheln</label>
+            <label><input type="color" data-setting="colors.bg"> Hintergrund</label>
+            <label><input type="color" data-setting="colors.panel"> Flächen</label>
+            <label><input type="color" data-setting="colors.accent"> Akzent / Buttons</label>
+            <label><input type="color" data-setting="colors.text"> Schrift</label>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Titel und Logo</h2>
+          <div class="form-grid wide">
+            <label>Titel
+              <input type="text" maxlength="60" data-setting="title">
+            </label>
+            <div class="logo-field">
+              <span>Logo (optional)</span>
+              <div class="logo-row">
+                <div class="logo-preview" id="logoPreview"><img class="logo" alt="Logo-Vorschau" hidden><span>kein Logo</span></div>
+                <label class="btn">Logo wählen<input class="sr-only" type="file" id="logoInput" accept="image/*"></label>
+                <button class="btn" id="btnLogoRemove">Entfernen</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Bedienung mit der Tastatur</h2>
+          <ul class="keys">
+            <li><kbd>Leertaste</kbd> Start / Anhalten / Weiter</li>
+            <li><kbd>→</kbd> nächstes Bild</li>
+            <li><kbd>←</kbd> vorheriges Bild</li>
+            <li><kbd>A</kbd> auflösen</li>
+            <li><kbd>T</kbd> ein Teil als Tipp (beim Anhalten)</li>
+            <li><kbd>1</kbd>–<kbd>4</kbd> Punkte für Team</li>
+            <li><kbd>M</kbd> Ton an/aus</li>
+            <li><kbd>F</kbd> Vollbild</li>
+          </ul>
+        </section>
+
+        <section class="panel panel-reset">
+          <div>
+            <h2>Zurücksetzen</h2>
+            <p class="hint top">Stellt alle Einstellungen und Farben auf den Ausgangszustand. Die Bilder bleiben erhalten.</p>
+          </div>
+          <button class="btn danger" id="btnResetSettings">Einstellungen zurücksetzen</button>
+        </section>
+      </div>
+    </section>
   </main>
+
+  <dialog id="dialog">
+    <form method="dialog">
+      <p id="dialogText"></p>
+      <div class="dialog-buttons" id="dialogButtons"></div>
+    </form>
+  </dialog>
 
   <script src="js/db.js"></script>
   <script src="js/reveal.js"></script>
+  <script src="js/audio.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

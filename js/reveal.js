@@ -1,6 +1,6 @@
 /*
  * Aufdeck-Mechanik: Das Bild liegt auf einer Leinwand, darüber eine Abdeckung aus
- * Teilen (Scherben, Waben oder Kacheln). Teile werden einzeln weich ausgeblendet.
+ * regelmäßigen Sechseck-Kacheln. Kacheln werden einzeln weich ausgeblendet.
  */
 class Revealer {
   constructor(stage) {
@@ -11,7 +11,7 @@ class Revealer {
     stage.prepend(this.coverCanvas);
     stage.prepend(this.imgCanvas);
 
-    this.colors = { bg: '#000000', cover: '#555555', lines: '#222222' };
+    this.colors = { bg: '#000000', cover: '#555555', cover2: '#555555', lines: '#222222' };
     this.img = null;
     this.K = 0;
     this.next = 0;
@@ -29,42 +29,46 @@ class Revealer {
     this.layout();
   }
 
-  /** Neues Bild setzen, vollständig abgedeckt. */
-  setImage(img, { pieces = 20, shape = 'shards' } = {}) {
+  /**
+   * Neues Bild setzen, vollständig abgedeckt mit regelmäßigen Sechsecken (Spitze oben).
+   * pieces: ungefähre Anzahl der Kacheln; edgeBias: 0 = rein zufällig, höher = Ränder zuerst, Mitte zuletzt.
+   */
+  setImage(img, { pieces = 50, edgeBias = 1 } = {}) {
     this.img = img;
-    this.shape = shape;
     const aspect = img.naturalWidth / img.naturalHeight || 1;
-    const rows = Math.max(1, Math.round(Math.sqrt(pieces / aspect)));
-    const cols = Math.max(1, Math.round(pieces / rows));
-    this.rows = rows;
-    this.cols = cols;
-    this.K = rows * cols;
+    this.aspect = aspect;
 
-    // Zellmittelpunkte (normiert 0..1)
-    this.seeds = new Float32Array(this.K * 2);
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const i = r * cols + c;
-        let x, y;
-        if (shape === 'hex') {
-          x = (c + (r % 2 ? 0.75 : 0.25)) / cols;
-          y = (r + 0.5) / rows;
-        } else {
-          x = (c + 0.5 + (Math.random() - 0.5) * 0.85) / cols;
-          y = (r + 0.5 + (Math.random() - 0.5) * 0.85) / rows;
-        }
-        this.seeds[i * 2] = x;
-        this.seeds[i * 2 + 1] = y;
+    // Kachelgröße (und ggf. eine kleine Verschiebung des Rasters) so wählen, dass möglichst
+    // genau `pieces` Kacheln entstehen. Die Anzahl springt stufenweise, daher viele Varianten prüfen.
+    const s0 = Math.sqrt(aspect / (2.598 * pieces));
+    const shifts = [[0, 0], [0.866, 0], [0, 0.75], [0.433, 0.75]];
+    let size = s0, shift = shifts[0], cells = hexCells(aspect, s0, 0, 0), bestDiff = Infinity;
+    for (const sh of shifts) {
+      for (let i = 0; i <= 80; i++) {
+        const sz = s0 * Math.pow(2.5, i / 80 - 0.5); // 0,63x bis 1,58x
+        const c = hexCells(aspect, sz, sh[0], sh[1]);
+        // symmetrisches Raster und Größe nahe am Richtwert bevorzugen
+        const diff = Math.abs(c.length - pieces) + Math.abs(Math.log(sz / s0)) * 0.01 + (sh === shifts[0] ? 0 : 0.5);
+        if (diff < bestDiff) { bestDiff = diff; size = sz; shift = sh; cells = c; }
       }
     }
-    // leichte Helligkeitsunterschiede je Teil
-    this.shade = new Float32Array(this.K).map(() => 0.86 + Math.random() * 0.24);
-    // zufällige Aufdeck-Reihenfolge
-    this.order = Array.from({ length: this.K }, (_, i) => i);
-    for (let i = this.K - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [this.order[i], this.order[j]] = [this.order[j], this.order[i]];
-    }
+    this.origin = { x: aspect / 2 + shift[0] * size, y: 0.5 + shift[1] * size };
+    this.hexSize = size;
+    this.cells = cells;
+    this.K = cells.length;
+    // Nachschlagetabelle (q, r) → Kachel
+    let qMin = Infinity, qMax = -Infinity, rMin = Infinity, rMax = -Infinity;
+    for (const c of cells) { qMin = Math.min(qMin, c.q); qMax = Math.max(qMax, c.q); rMin = Math.min(rMin, c.r); rMax = Math.max(rMax, c.r); }
+    this.lut = { qMin: qMin - 2, rMin: rMin - 2, w: qMax - qMin + 5, h: rMax - rMin + 5 };
+    this.lut.ids = new Int32Array(this.lut.w * this.lut.h).fill(-1);
+    cells.forEach((c, i) => { this.lut.ids[(c.r - this.lut.rMin) * this.lut.w + (c.q - this.lut.qMin)] = i; });
+
+    // leichte Helligkeitsunterschiede je Kachel
+    this.shade = new Float32Array(this.K).map(() => 0.9 + Math.random() * 0.16);
+    // Reihenfolge: gewichteter Zufall nach Abstand zur Bildmitte
+    const maxD = Math.hypot(aspect / 2, 0.5);
+    const key = cells.map(c => Math.hypot(c.x - aspect / 2, c.y - 0.5) / maxD * edgeBias + Math.random() * 0.55);
+    this.order = Array.from({ length: this.K }, (_, i) => i).sort((a, b) => key[b] - key[a]);
     this.next = 0;
     this.alpha = new Float32Array(this.K).fill(1);
     this.target = new Float32Array(this.K).fill(1);
@@ -92,6 +96,7 @@ class Revealer {
   }
 
   get done() { return this.K > 0 && this.next >= this.K; }
+  get covered() { return Math.max(0, this.K - this.next); }
 
   layout() {
     const rect = this.stage.getBoundingClientRect();
@@ -128,37 +133,37 @@ class Revealer {
   }
 
   buildCover(cw, ch, rx, ry, rw, rh) {
-    const { K, cols, rows, seeds } = this;
+    const K = this.K;
     const map = new Uint16Array(rw * rh);
-
-    if (this.shape === 'tiles') {
-      for (let y = 0; y < rh; y++) {
-        const r = Math.min(rows - 1, (y * rows / rh) | 0);
-        for (let x = 0; x < rw; x++) {
-          map[y * rw + x] = r * cols + Math.min(cols - 1, (x * cols / rw) | 0);
-        }
+    const { aspect, hexSize: size, cells, lut } = this;
+    const SQ3 = Math.sqrt(3);
+    const ox = this.origin.x, oy = this.origin.y;
+    const nearest = (u, v) => {
+      let best = 0, bd = Infinity;
+      for (let i = 0; i < K; i++) {
+        const d = (u - cells[i].x) ** 2 + (v - cells[i].y) ** 2;
+        if (d < bd) { bd = d; best = i; }
       }
-    } else {
-      // Voronoi: nur Mittelpunkte in benachbarten Rasterzellen prüfen
-      const sx = new Float32Array(K), sy = new Float32Array(K);
-      for (let i = 0; i < K; i++) { sx[i] = seeds[i * 2] * rw; sy[i] = seeds[i * 2 + 1] * rh; }
-      for (let y = 0; y < rh; y++) {
-        const gr = Math.min(rows - 1, (y * rows / rh) | 0);
-        const r0 = Math.max(0, gr - 2), r1 = Math.min(rows - 1, gr + 2);
-        for (let x = 0; x < rw; x++) {
-          const gc = Math.min(cols - 1, (x * cols / rw) | 0);
-          const c0 = Math.max(0, gc - 2), c1 = Math.min(cols - 1, gc + 2);
-          let best = 0, bestD = Infinity;
-          for (let r = r0; r <= r1; r++) {
-            for (let c = c0; c <= c1; c++) {
-              const i = r * cols + c;
-              const ddx = x - sx[i], ddy = y - sy[i];
-              const d = ddx * ddx + ddy * ddy;
-              if (d < bestD) { bestD = d; best = i; }
-            }
-          }
-          map[y * rw + x] = best;
-        }
+      return best;
+    };
+    for (let y = 0; y < rh; y++) {
+      const v = (y + 0.5) / rh;
+      const py = v - oy;
+      for (let x = 0; x < rw; x++) {
+        const u = (x + 0.5) / rw * aspect;
+        const px = u - ox;
+        // Pixel → Sechseck (axiale Koordinaten, gerundet über Würfelkoordinaten)
+        const qf = (SQ3 / 3 * px - py / 3) / size;
+        const rf = (2 / 3 * py) / size;
+        const sf = -qf - rf;
+        let q = Math.round(qf), r = Math.round(rf);
+        const s = Math.round(sf);
+        const dq = Math.abs(q - qf), dr = Math.abs(r - rf), ds = Math.abs(s - sf);
+        if (dq > dr && dq > ds) q = -r - s; else if (dr > ds) r = -q - s;
+        const li = (r - lut.rMin) * lut.w + (q - lut.qMin);
+        let id = (q - lut.qMin >= 0 && q - lut.qMin < lut.w && r - lut.rMin >= 0 && r - lut.rMin < lut.h) ? lut.ids[li] : -1;
+        if (id < 0) id = nearest(u, v); // schmaler Randstreifen: zur Nachbarkachel
+        map[y * rw + x] = id;
       }
     }
 
@@ -172,7 +177,8 @@ class Revealer {
 
     const img = new ImageData(cw, ch);
     const d = img.data;
-    const cover = hexToRgb(this.colors.cover);
+    const c1 = hexToRgb(this.colors.cover);
+    const c2 = hexToRgb(this.colors.cover2 || this.colors.cover);
     const lines = hexToRgb(this.colors.lines);
     const lineW = Math.max(1, Math.round(Math.max(rw, rh) / 700));
 
@@ -189,10 +195,12 @@ class Revealer {
         if (edge) {
           d[p] = lines[0]; d[p + 1] = lines[1]; d[p + 2] = lines[2];
         } else {
+          // Farbverlauf diagonal von Farbe 1 (oben links) zu Farbe 2 (unten rechts)
+          const t = (x / rw + y / rh) / 2;
           const sh = this.shade[id];
-          d[p] = Math.min(255, cover[0] * sh);
-          d[p + 1] = Math.min(255, cover[1] * sh);
-          d[p + 2] = Math.min(255, cover[2] * sh);
+          d[p] = Math.min(255, (c1[0] + (c2[0] - c1[0]) * t) * sh);
+          d[p + 1] = Math.min(255, (c1[1] + (c2[1] - c1[1]) * t) * sh);
+          d[p + 2] = Math.min(255, (c1[2] + (c2[2] - c1[2]) * t) * sh);
         }
         pix[fill[id]++] = p + 3;
       }
@@ -231,6 +239,24 @@ class Revealer {
     };
     this.raf = requestAnimationFrame(step);
   }
+}
+
+/** Alle Sechsecke (Spitze oben, Mitte des Bildes = Mitte einer Kachel), die sichtbar genug im Bild liegen. */
+function hexCells(aspect, size, shiftX = 0, shiftY = 0) {
+  const SQ3 = Math.sqrt(3);
+  const ox = aspect / 2 + shiftX * size, oy = 0.5 + shiftY * size;
+  const margin = 0.4 * size; // Kacheln, deren Mitte weiter außerhalb liegt, wären nur Splitter
+  const rMax = Math.ceil((0.5 + size) / (1.5 * size)) + 2;
+  const qMax = Math.ceil((aspect / 2 + size) / (SQ3 * size)) + rMax + 2;
+  const cells = [];
+  for (let r = -rMax; r <= rMax; r++) {
+    for (let q = -qMax; q <= qMax; q++) {
+      const x = ox + size * SQ3 * (q + r / 2);
+      const y = oy + size * 1.5 * r;
+      if (x >= -margin && x <= aspect + margin && y >= -margin && y <= 1 + margin) cells.push({ q, r, x, y });
+    }
+  }
+  return cells;
 }
 
 function hexToRgb(hex) {

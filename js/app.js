@@ -6,71 +6,142 @@
 
   /* ================= Einstellungen ================= */
   const PRESETS = {
-    holz:  { bg: '#2b211b', panel: '#3a2d25', accent: '#c8873a', text: '#f5ede4', cover: '#6b4a33', lines: '#2b211b' },
-    nacht: { bg: '#0f1420', panel: '#1a2233', accent: '#4fa3ff', text: '#e8eef8', cover: '#2a3550', lines: '#0f1420' },
-    hell:  { bg: '#f1ede7', panel: '#ffffff', accent: '#b5562b', text: '#2a2522', cover: '#8d8a86', lines: '#f1ede7' },
-    gruen: { bg: '#14231c', panel: '#1f3329', accent: '#7cc46a', text: '#eef6ea', cover: '#3d5c48', lines: '#14231c' },
+    zeutrie: { name: 'Rot-Gelb', bg: '#1e1412', panel: '#2c1d19', accent: '#f4a51c', text: '#fbefe3', cover: '#d32f2f', cover2: '#fbc02d', lines: '#4a1a0e' },
+    holz:    { name: 'Holz', bg: '#2b211b', panel: '#3a2d25', accent: '#c8873a', text: '#f5ede4', cover: '#5a3d29', cover2: '#8a6040', lines: '#2b211b' },
+    nacht:   { name: 'Nacht', bg: '#0f1420', panel: '#1a2233', accent: '#4fa3ff', text: '#e8eef8', cover: '#22304d', cover2: '#3b4f78', lines: '#0f1420' },
+    hell:    { name: 'Hell', bg: '#f1ede7', panel: '#ffffff', accent: '#b5562b', text: '#2a2522', cover: '#e0503a', cover2: '#f6c445', lines: '#f1ede7' },
+    gruen:   { name: 'Grün', bg: '#14231c', panel: '#1f3329', accent: '#7cc46a', text: '#eef6ea', cover: '#2f6b3f', cover2: '#a7c957', lines: '#14231c' },
   };
+  const COLOR_KEYS = ['bg', 'panel', 'accent', 'text', 'cover', 'cover2', 'lines'];
+  const presetColors = key => Object.fromEntries(COLOR_KEYS.map(k => [k, PRESETS[key][k]]));
+
   const DEFAULTS = {
+    v: 3,
     title: 'Zeutrie-Bilderrätsel',
     duration: 25,
-    pieces: 20,
-    shape: 'shards',
+    difficulty: 'medium',
+    pieces: 50,
     advance: 'auto',
     pauseAfter: 6,
     shuffle: true,
     loop: false,
     showSolution: true,
     showTimer: true,
-    colors: { ...PRESETS.holz },
+    sound: true,
+    teams: 0,
+    teamNames: '',
+    colors: presetColors('zeutrie'),
+  };
+  // Schwierigkeitsgrade: Kachelzahl, Reihenfolge (0 = zufällig, höher = Mitte zuletzt), Tempo-Kurve (>1 = anfangs langsamer)
+  const LEVELS = {
+    easy:   { name: 'Leicht', pieces: 30, edgeBias: 0, curve: 0.85 },
+    medium: { name: 'Mittel', pieces: 50, edgeBias: 1, curve: 1.25 },
+    hard:   { name: 'Schwer', pieces: 80, edgeBias: 2.5, curve: 1.6 },
+    custom: { name: 'Eigene Anzahl', pieces: null, edgeBias: 1, curve: 1.25 },
+  };
+  const level = () => {
+    const l = LEVELS[settings.difficulty] || LEVELS.medium;
+    return { ...l, pieces: l.pieces || clampInt(settings.pieces, 10, 150) };
   };
   const STORAGE_KEY = 'zeutrie-bilderraetsel-settings';
+  const SCORE_KEY = 'zeutrie-bilderraetsel-scores';
+  const SOLUTION_DELAY = 1300; // erst das ganze Bild, dann der Titel
 
+  const mergeSettings = s => ({ ...DEFAULTS, ...s, v: DEFAULTS.v, colors: { ...DEFAULTS.colors, ...((s && s.colors) || {}) } });
   function loadSettings() {
     try {
       const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-      return { ...DEFAULTS, ...s, colors: { ...DEFAULTS.colors, ...(s.colors || {}) } };
-    } catch {
-      return { ...DEFAULTS, colors: { ...DEFAULTS.colors } };
-    }
+      // Version 1 hatte andere Standardwerte (20 Scherben, Holzfarben): auf die neuen Vorgaben umstellen
+      if (!s.v || s.v < 2) { delete s.pieces; delete s.colors; }
+      delete s.shape; // gibt es nicht mehr: immer Sechsecke
+      return mergeSettings(s);
+    } catch { return mergeSettings({}); }
   }
   let settings = loadSettings();
   const saveSettings = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 
-  function applyLook() {
-    const root = document.documentElement.style;
-    for (const [k, v] of Object.entries(settings.colors)) root.setProperty('--' + k, v);
-    root.setProperty('--accent-text', readableOn(settings.colors.accent));
-    $('#appTitle').textContent = settings.title || DEFAULTS.title;
-    document.title = settings.title || DEFAULTS.title;
-    revealer.setColors({ bg: settings.colors.bg, cover: settings.colors.cover, lines: settings.colors.lines });
-  }
-
-  function readableOn(hex) {
+  function luminance(hex) {
     const [r, g, b] = hexToRgb(hex).map(v => {
       v /= 255;
       return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
     });
-    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    return lum > 0.4 ? '#1a1a1a' : '#ffffff';
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function applyLook() {
+    const c = settings.colors;
+    const root = document.documentElement.style;
+    for (const k of COLOR_KEYS) root.setProperty('--' + k, c[k]);
+    root.setProperty('--accent-text', luminance(c.accent) > 0.179 ? '#1a120c' : '#ffffff');
+    root.setProperty('--danger', luminance(c.panel) > 0.35 ? '#b3261e' : '#ff8a80');
+    document.querySelector('meta[name="theme-color"]').content = c.bg;
+    const title = settings.title || DEFAULTS.title;
+    $$('.app-title').forEach(el => { el.textContent = title; });
+    document.title = title;
+    revealer.setColors({ bg: c.bg, cover: c.cover, cover2: c.cover2, lines: c.lines });
+    $$('.preset').forEach(b => {
+      const p = PRESETS[b.dataset.preset];
+      b.classList.toggle('active', COLOR_KEYS.every(k => p[k].toLowerCase() === (c[k] || '').toLowerCase()));
+    });
   }
 
   /* ================= Ansichten ================= */
   const revealer = new Revealer($('#stage'));
   let currentView = 'game';
-  let imagesDirty = true;
+  let imagesDirty = true;   // Bilderliste neu laden
+  let shapeDirty = false;   // Schwierigkeit/Kachelzahl geändert
 
-  function showView(view) {
+  const pendingSaves = new Set();
+  const flushSaves = () => Promise.all([...pendingSaves].map(fn => fn()));
+
+  async function showView(view) {
     currentView = view;
     document.body.dataset.view = view;
-    $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
+    $$('.tab').forEach(t => {
+      const on = t.dataset.view === view;
+      t.classList.toggle('active', on);
+      t.setAttribute('aria-selected', on);
+    });
     $$('.view').forEach(v => { v.hidden = v.id !== 'view-' + view; });
-    if (view !== 'game' && ['running', 'revealed'].includes(game.state)) pause();
-    if (view === 'game' && imagesDirty) buildPlaylist();
+    if (view !== 'game' && ['running', 'revealed'].includes(game.state)) pause(true);
+    if (view === 'game') {
+      await flushSaves();
+      if (imagesDirty) buildPlaylist();
+      else if (shapeDirty && ['ready', 'paused'].includes(game.state)) {
+        if (await loadCurrent()) setState('ready');
+      }
+      shapeDirty = false;
+    }
     if (view === 'images') renderImages();
   }
   $$('.tab').forEach(t => t.addEventListener('click', () => showView(t.dataset.view)));
   $$('[data-goto]').forEach(b => b.addEventListener('click', () => showView(b.dataset.goto)));
+
+  /* ================= Dialog ================= */
+  function ask(text, buttons) {
+    const dlg = $('#dialog');
+    $('#dialogText').textContent = text;
+    const box = $('#dialogButtons');
+    box.textContent = '';
+    buttons.forEach(b => {
+      const el = document.createElement('button');
+      el.className = 'btn' + (b.style ? ' ' + b.style : '');
+      el.value = b.value;
+      el.textContent = b.label;
+      box.appendChild(el);
+    });
+    dlg.returnValue = '';
+    return new Promise(resolve => {
+      dlg.addEventListener('close', () => resolve(dlg.returnValue || null), { once: true });
+      dlg.showModal();
+      const primary = box.querySelector('.primary') || box.lastElementChild;
+      if (primary) primary.focus();
+    });
+  }
+  const confirmDlg = (text, okLabel, danger) =>
+    ask(text, [{ label: 'Abbrechen', value: 'no' }, { label: okLabel, value: 'yes', style: danger ? 'danger' : 'primary' }])
+      .then(v => v === 'yes');
+  const info = text => ask(text, [{ label: 'OK', value: 'ok', style: 'primary' }]);
 
   /* ================= Spiel ================= */
   const game = {
@@ -78,8 +149,12 @@
     pausedFrom: null,
     list: [],
     pos: 0,
+    fresh: true,
     elapsed: 0,
     wait: 0,
+    solutionShown: false,
+    stopValue: 0,
+    lastSecond: null,
     url: null,
     rec: null,
     loadSeq: 0,
@@ -89,7 +164,9 @@
   function setState(s) {
     game.state = s;
     document.body.dataset.state = s;
-    updateControls();
+    document.body.dataset.welcome = (s === 'ready' && game.pos === 0 && game.fresh) ? '1' : '0';
+    updateHud();
+    wake();
   }
 
   function shuffleArray(a) {
@@ -106,14 +183,22 @@
     game.list = images.map(r => r.id);
     if (settings.shuffle) shuffleArray(game.list);
     game.pos = 0;
+    game.fresh = true;
     hideSolution();
+    updateWelcome();
     if (!game.list.length) {
       revealer.clear();
       setState('empty');
-      updateHud();
       return;
     }
     if (await loadCurrent()) setState('ready');
+  }
+
+  function updateWelcome() {
+    const n = game.list.length;
+    $('#welcomeSub').textContent = n
+      ? `${n} ${n === 1 ? 'Rätselbild' : 'Rätselbilder'} · ${level().name === 'Eigene Anzahl' ? level().pieces + ' Kacheln' : level().name} · je ${settings.duration} Sekunden`
+      : '';
   }
 
   async function loadCurrent() {
@@ -123,56 +208,93 @@
     const url = URL.createObjectURL(rec.blob);
     const img = new Image();
     img.src = url;
-    try { await img.decode(); } catch { /* wird unten geprüft */ }
+    try { await img.decode(); } catch { /* unten geprüft */ }
     if (seq !== game.loadSeq) { URL.revokeObjectURL(url); return false; }
+    if (!img.naturalWidth) {
+      URL.revokeObjectURL(url);
+      await info(`Das Bild „${rec.title || 'ohne Titel'}“ konnte nicht geladen werden und wird übersprungen.`);
+      game.list.splice(game.pos, 1);
+      if (!game.list.length) { revealer.clear(); setState('empty'); return false; }
+      game.pos = Math.min(game.pos, game.list.length - 1);
+      return loadCurrent();
+    }
     if (game.url) URL.revokeObjectURL(game.url);
     game.url = url;
     game.rec = rec;
     hideSolution();
-    revealer.setImage(img, { pieces: clampInt(settings.pieces, 4, 120), shape: settings.shape });
+    const lv = level();
+    revealer.setImage(img, { pieces: lv.pieces, edgeBias: lv.edgeBias });
     game.elapsed = 0;
     game.wait = 0;
+    game.stopValue = 0;
+    game.scored = false;
+    game.lastSecond = null;
     updateHud();
     return true;
   }
 
+  const totalMs = () => clampInt(settings.duration, 3, 300) * 1000;
+
+  /** Wie viele Kacheln nach `elapsed` ms offen sein sollen: die erste sofort, danach leicht beschleunigend. */
+  function targetCount(elapsed) {
+    const K = revealer.K;
+    if (K <= 1) return K;
+    const p = Math.min(1, elapsed / totalMs());
+    return Math.min(K, 1 + Math.floor((K - 1) * Math.pow(p, level().curve) + 1e-6));
+  }
+
   function start() {
-    if (game.state === 'empty') return;
+    if (game.state === 'empty' || !revealer.K) return;
+    AudioFX.unlock();
+    game.fresh = false;
     game.elapsed = 0;
     game.wait = 0;
     setState('running');
+    advanceReveal();
   }
 
-  function pause() {
+  function pause(silent) {
     if (game.state !== 'running' && game.state !== 'revealed') return;
     game.pausedFrom = game.state;
+    if (game.state === 'running') {
+      game.stopValue = revealer.covered;
+      if (!silent) AudioFX.stop();
+    }
     setState('paused');
   }
 
   function resume() {
     if (game.state !== 'paused') return;
+    if (game.pausedFrom === 'running') game.stopValue = 0; // falsch geraten: Punktwert läuft weiter mit
     setState(game.pausedFrom || 'running');
-    if (game.state === 'revealed') showSolution();
   }
 
-  function onRevealed() {
+  function onRevealed(byButton) {
+    if (byButton && !game.stopValue) game.stopValue = revealer.covered;
+    if (!byButton) game.stopValue = 0; // Zeit abgelaufen: keine Punkte mehr
     revealer.revealAll();
-    setState('revealed');
     game.wait = 0;
-    showSolution();
+    game.solutionShown = false;
+    // Ohne Lösungstext gleich den Abschlussklang, keine stumme Wartezeit
+    if (!solutionTitle()) { game.solutionShown = true; AudioFX.fanfare(); }
+    setState('revealed');
   }
+
+  function solutionTitle() {
+    const t = game.rec && game.rec.title && game.rec.title.trim();
+    return settings.showSolution && t ? t : '';
+  }
+  const solutionDelay = () => (solutionTitle() ? SOLUTION_DELAY : 0);
 
   async function goNext() {
-    if (!game.list.length) return;
+    if (!game.list.length || game.state === 'end') return;
     if (game.pos < game.list.length - 1) {
       game.pos++;
     } else if (settings.loop) {
       if (settings.shuffle) shuffleArray(game.list);
       game.pos = 0;
     } else {
-      hideSolution();
-      $('#endInfo').textContent = `${game.list.length} ${game.list.length === 1 ? 'Bild' : 'Bilder'} wurden aufgedeckt.`;
-      setState('end');
+      showEnd();
       return;
     }
     if (await loadCurrent()) start();
@@ -181,16 +303,42 @@
   async function goPrev() {
     if (!game.list.length || game.pos === 0) return;
     game.pos--;
-    if (await loadCurrent()) start();
+    if (await loadCurrent()) setState('ready');
   }
 
   async function restart() {
     if (settings.shuffle) shuffleArray(game.list);
     game.pos = 0;
-    if (await loadCurrent()) start();
+    game.fresh = true;
+    if (await loadCurrent()) setState('ready');
+  }
+
+  function showEnd() {
+    hideSolution();
+    const n = game.list.length;
+    $('#endInfo').textContent = `Alle ${n} ${n === 1 ? 'Bild wurde' : 'Bilder wurden'} aufgedeckt.`;
+    const rank = $('#ranking');
+    rank.textContent = '';
+    const teams = teamList();
+    rank.hidden = !teams.length;
+    if (teams.length) {
+      const list = teams.map((name, i) => ({ name, pts: scores[i] || 0 })).sort((a, b) => b.pts - a.pts);
+      const top = list[0].pts;
+      let place = 0;
+      list.forEach((t, i) => {
+        if (i === 0 || t.pts !== list[i - 1].pts) place = i + 1; // Gleichstand = gleicher Platz
+        const li = document.createElement('li');
+        li.textContent = `${place}. ${t.name}: ${t.pts} ${t.pts === 1 ? 'Punkt' : 'Punkte'}`;
+        if (top > 0 && t.pts === top) li.classList.add('winner');
+        rank.appendChild(li);
+      });
+    }
+    AudioFX.fanfare();
+    setState('end');
   }
 
   function playPressed() {
+    AudioFX.unlock();
     switch (game.state) {
       case 'ready': start(); break;
       case 'running': pause(); break;
@@ -200,54 +348,87 @@
     }
   }
 
-  function revealPressed() {
-    if (['ready', 'running', 'paused'].includes(game.state)) onRevealed();
+  const canReveal = () => ['ready', 'running'].includes(game.state) || (game.state === 'paused' && game.pausedFrom === 'running');
+  const canHint = () => game.state === 'paused' && game.pausedFrom === 'running' && revealer.covered > 1;
+
+  function revealPressed() { if (canReveal()) onRevealed(true); }
+
+  function hintPressed() {
+    if (!canHint()) return;
+    revealer.revealNext();
+    AudioFX.plop();
+    game.stopValue = revealer.covered;
+    // Zeit passend nachziehen, damit beim Weiterlaufen kein Sprung entsteht
+    const K = revealer.K, n = revealer.next;
+    game.elapsed = Math.max(game.elapsed, totalMs() * Math.pow((n - 1) / (K - 1), 1 / level().curve));
+    updateHud();
   }
 
   function showSolution() {
-    const title = game.rec && game.rec.title && game.rec.title.trim();
-    if (!settings.showSolution || !title) return;
+    game.solutionShown = true;
+    AudioFX.fanfare();
+    const title = solutionTitle();
+    if (!title) return;
     $('#solutionText').textContent = title;
     $('#solution').classList.add('show');
   }
   function hideSolution() { $('#solution').classList.remove('show'); }
+
+  function advanceReveal() {
+    const target = targetCount(game.elapsed);
+    let added = false;
+    while (revealer.next < target) { revealer.revealNext(); added = true; }
+    if (added) AudioFX.plop();
+    if (revealer.done) onRevealed(false);
+  }
 
   function updateControls() {
     const s = game.state;
     const has = game.list.length > 0;
     const play = $('#btnPlay');
     const labels = {
-      empty: '▶ Start', ready: '▶ Start', running: '⏸ Pause', paused: '▶ Weiter',
-      revealed: settings.advance === 'auto' ? '⏸ Pause' : 'Nächstes Bild ⏭', end: '↻ Von vorn',
+      empty: '▶ Start', ready: '▶ Start', running: '⏸ Anhalten', paused: '▶ Weiter',
+      revealed: settings.advance === 'auto' ? '⏸ Anhalten' : 'Nächstes Bild ⏭', end: '↻ Von vorn',
     };
     play.textContent = labels[s];
     play.disabled = !has;
     $('#btnPrev').disabled = !has || game.pos === 0 || s === 'end';
     $('#btnNext').disabled = !has || s === 'end';
-    $('#btnReveal').disabled = !['ready', 'running', 'paused'].includes(s);
+    $('#btnNext').hidden = s === 'revealed' && settings.advance === 'manual';
+    $('#btnReveal').disabled = !canReveal();
+    $('#btnHint').hidden = !canHint();
   }
 
   function updateHud() {
     const n = game.list.length;
     $('#counter').textContent = n ? `Bild ${Math.min(game.pos + 1, n)} von ${n}` : 'Keine Bilder';
-    const total = clampInt(settings.duration, 3, 300) * 1000;
+    const total = totalMs();
+    const from = game.state === 'paused' ? game.pausedFrom : game.state;
     let text = '';
     let progress = 0;
-    const from = game.state === 'paused' ? game.pausedFrom : game.state;
-    if (from === 'running' || game.state === 'ready') {
+    let urgent = false;
+    if (game.state === 'paused') {
+      text = 'angehalten';
+      progress = from === 'revealed' ? 1 : game.elapsed / total;
+    } else if (from === 'running' || from === 'ready') {
       progress = game.elapsed / total;
-      if (settings.showTimer) text = `${Math.max(0, Math.ceil((total - game.elapsed) / 1000))} s`;
+      const left = Math.max(0, Math.ceil((total - game.elapsed) / 1000));
+      if (settings.showTimer) text = `${left} s`;
+      urgent = from === 'running' && left <= 5;
     } else if (from === 'revealed') {
       progress = 1;
       if (settings.advance === 'auto') {
-        const left = Math.max(0, Math.ceil((settings.pauseAfter * 1000 - game.wait) / 1000));
+        const left = Math.max(1, Math.ceil((solutionDelay() + settings.pauseAfter * 1000 - game.wait) / 1000));
         text = `weiter in ${left} s`;
       }
     } else if (game.state === 'end') {
       progress = 1;
     }
-    $('#timer').textContent = text;
+    const timer = $('#timer');
+    timer.textContent = text;
+    timer.classList.toggle('urgent', urgent);
     $('#progressBar').style.width = `${Math.min(100, progress * 100)}%`;
+    updateScoreValue();
     updateControls();
   }
 
@@ -258,16 +439,20 @@
     const dt = Math.min(now - lastTick, 1500); // nach Ruhezustand keinen großen Sprung machen
     lastTick = now;
     if (game.state === 'running' && revealer.K) {
-      const total = clampInt(settings.duration, 3, 300) * 1000;
-      game.elapsed = Math.min(total, game.elapsed + dt);
-      const interval = total / revealer.K;
-      const shouldBe = Math.min(revealer.K, Math.floor(game.elapsed / interval + 1e-6));
-      while (revealer.next < shouldBe) revealer.revealNext();
-      if (revealer.done) onRevealed();
+      game.elapsed = Math.min(totalMs(), game.elapsed + dt);
+      advanceReveal();
+      if (game.state === 'running') {
+        const left = Math.ceil((totalMs() - game.elapsed) / 1000);
+        if (left !== game.lastSecond) {
+          if (left <= 5 && left > 0 && game.lastSecond !== null) AudioFX.tick();
+          game.lastSecond = left;
+        }
+      }
       updateHud();
-    } else if (game.state === 'revealed' && settings.advance === 'auto') {
+    } else if (game.state === 'revealed') {
       game.wait += dt;
-      if (game.wait >= settings.pauseAfter * 1000) {
+      if (!game.solutionShown && game.wait >= SOLUTION_DELAY) showSolution();
+      if (settings.advance === 'auto' && game.wait >= solutionDelay() + settings.pauseAfter * 1000) {
         game.wait = 0;
         goNext();
       }
@@ -278,22 +463,47 @@
 
   $('#btnPlay').addEventListener('click', playPressed);
   $('#btnBigStart').addEventListener('click', start);
+  $('#btnWelcomeStart').addEventListener('click', start);
   $('#btnReveal').addEventListener('click', revealPressed);
+  $('#btnHint').addEventListener('click', hintPressed);
   $('#btnNext').addEventListener('click', goNext);
   $('#btnPrev').addEventListener('click', goPrev);
   $('#btnRestart').addEventListener('click', restart);
 
   document.addEventListener('keydown', e => {
-    if (e.target.closest('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); e.preventDefault(); return; }
+    if (e.repeat) return;
+    const target = e.target instanceof Element ? e.target : document.body;
+    if (target.closest('input, select, textarea, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (k === 'f' || k === 'F') { toggleFullscreen(); e.preventDefault(); return; }
+    if (k === 'm' || k === 'M') { toggleSound(); return; }
     if (currentView !== 'game') return;
-    if (e.key === ' ') { playPressed(); e.preventDefault(); }
-    else if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === 'PageDown') { if (game.state !== 'end') goNext(); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { goPrev(); e.preventDefault(); }
-    else if (e.key === 'a' || e.key === 'A') revealPressed();
+    if (k === ' ') { playPressed(); e.preventDefault(); }
+    else if (k === 'ArrowRight' || k === 'PageDown') { goNext(); e.preventDefault(); }
+    else if (k === 'Enter') { if (!target.closest('button')) { goNext(); e.preventDefault(); } }
+    else if (k === 'ArrowLeft' || k === 'PageUp') { goPrev(); e.preventDefault(); }
+    else if (k === 'a' || k === 'A') revealPressed();
+    else if (k === 't' || k === 'T' || k === '+') hintPressed();
+    else if (/^[1-4]$/.test(k)) award(+k - 1);
   });
 
-  // Vollbild
+  /* ---------- Ton ---------- */
+  function applySound() {
+    AudioFX.setEnabled(settings.sound);
+    document.body.classList.toggle('sound-off', !settings.sound);
+    const btn = $('#btnSound');
+    btn.setAttribute('aria-pressed', settings.sound);
+    btn.querySelector('use').setAttribute('href', settings.sound ? '#i-sound' : '#i-mute');
+  }
+  function toggleSound() {
+    settings.sound = !settings.sound;
+    saveSettings();
+    applySound();
+    fillSettingsForm();
+  }
+  $('#btnSound').addEventListener('click', toggleSound);
+
+  /* ---------- Vollbild ---------- */
   function toggleFullscreen() {
     const el = document.documentElement;
     if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -304,13 +514,118 @@
       if (req) req.call(el);
     }
   }
-  const onFs = () => document.body.classList.toggle('fullscreen', !!(document.fullscreenElement || document.webkitFullscreenElement));
+  const onFs = () => {
+    const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    document.body.classList.toggle('fullscreen', fs);
+    $('#btnFullscreen').querySelector('use').setAttribute('href', fs ? '#i-fs-exit' : '#i-fs');
+    wake();
+  };
   document.addEventListener('fullscreenchange', onFs);
   document.addEventListener('webkitfullscreenchange', onFs);
   $('#btnFullscreen').addEventListener('click', toggleFullscreen);
+  $('#btnExitFs').addEventListener('click', toggleFullscreen);
+
+  // Steuerleiste im Vollbild nach 3 s ohne Bewegung abblenden
+  let idleTimer = 0;
+  function wake() {
+    document.body.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      const autoRunning = game.state === 'running' || (game.state === 'revealed' && settings.advance === 'auto');
+      if (document.body.classList.contains('fullscreen') && autoRunning) {
+        document.body.classList.add('idle');
+      }
+    }, 3000);
+  }
+  ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(ev => document.addEventListener(ev, wake, { passive: true }));
+
+  /* ================= Punkte ================= */
+  let scores = [];
+  let scoreHistory = [];
+  try { scores = JSON.parse(localStorage.getItem(SCORE_KEY) || '[]'); } catch { scores = []; }
+  const saveScores = () => localStorage.setItem(SCORE_KEY, JSON.stringify(scores));
+
+  function teamList() {
+    const n = clampInt(settings.teams, 0, 4);
+    if (!n) return [];
+    const names = (settings.teamNames || '').split(',').map(s => s.trim()).filter(Boolean);
+    return Array.from({ length: n }, (_, i) => names[i] || `Team ${i + 1}`);
+  }
+
+  function currentValue() {
+    if (game.scored) return 0;
+    if (game.state === 'running') return Math.max(1, revealer.covered);
+    if (game.state === 'paused' && game.pausedFrom === 'running') return Math.max(1, game.stopValue || revealer.covered);
+    if (game.state === 'revealed' || game.state === 'paused') return game.stopValue;
+    return 0;
+  }
+
+  function renderTeams() {
+    const teams = teamList();
+    $('#scoreboard').hidden = !teams.length;
+    const box = $('#teams');
+    box.textContent = '';
+    teams.forEach((name, i) => {
+      const b = document.createElement('button');
+      b.className = 'team';
+      b.dataset.team = i;
+      b.title = `Punkte für ${name} (Taste ${i + 1})`;
+      b.innerHTML = `<span class="key">${i + 1}</span><span class="name"></span><span class="pts">${scores[i] || 0}</span>`;
+      b.querySelector('.name').textContent = name;
+      b.addEventListener('click', () => award(i));
+      box.appendChild(b);
+    });
+    $('#btnUndoScore').disabled = !scoreHistory.length;
+    updateScoreValue();
+  }
+
+  function updateScoreValue() {
+    if (!teamList().length) return;
+    const v = currentValue();
+    let text;
+    if (v) text = `Richtig geraten: +${v} ${v === 1 ? 'Punkt' : 'Punkte'}`;
+    else if (game.scored) text = 'Punkte für dieses Bild vergeben';
+    else if (game.state === 'revealed') text = 'Zeit abgelaufen: keine Punkte';
+    else text = 'Punkte je Bild: verdeckte Kacheln';
+    $('#scoreValue').textContent = text;
+    $$('.team').forEach(b => { b.disabled = !v; });
+  }
+
+  function award(i) {
+    if (i >= teamList().length) return;
+    const v = currentValue();
+    if (!v) return;
+    scores[i] = (scores[i] || 0) + v;
+    scoreHistory.push({ team: i, value: v, seq: game.loadSeq });
+    game.scored = true;
+    saveScores();
+    AudioFX.point();
+    renderTeams();
+    const el = $(`.team[data-team="${i}"]`);
+    if (el) el.classList.add('bump');
+    // Richtig geraten: Bild auflösen
+    if (game.state === 'running' || (game.state === 'paused' && game.pausedFrom === 'running')) onRevealed(true);
+  }
+
+  $('#btnUndoScore').addEventListener('click', () => {
+    const last = scoreHistory.pop();
+    if (!last) return;
+    scores[last.team] = Math.max(0, (scores[last.team] || 0) - last.value);
+    if (last.seq === game.loadSeq) game.scored = false; // Punkte für dieses Bild wieder vergebbar
+    saveScores();
+    renderTeams();
+  });
+  $('#btnResetScores').addEventListener('click', async () => {
+    if (!await confirmDlg('Den Punktestand aller Teams auf 0 setzen?', 'Auf 0 setzen', true)) return;
+    scores = [];
+    scoreHistory = [];
+    saveScores();
+    renderTeams();
+  });
 
   /* ================= Bilderverwaltung ================= */
   let thumbUrls = [];
+  const CAMERA_NAME = /^(img|dsc|dscn|dscf|pxl|mvimg|whatsapp|screenshot|bildschirmfoto|photo|foto|image|bild|p\d{5,}|\d{6,})/i;
 
   async function renderImages() {
     images = await DB.allImages();
@@ -320,49 +635,70 @@
     grid.textContent = '';
     $('#imageCount').textContent = images.length ? `(${images.length})` : '';
     $('#btnExport').disabled = $('#btnDeleteAll').disabled = !images.length;
+    $('#emptyList').hidden = images.length > 0;
 
     images.forEach((rec, idx) => {
       const li = document.createElement('li');
       li.className = 'image-card';
+      li.classList.toggle('needs-title', !rec.title);
       const img = document.createElement('img');
       const url = URL.createObjectURL(rec.thumb || rec.blob);
       thumbUrls.push(url);
       img.src = url;
-      img.alt = rec.title || '';
+      img.alt = rec.title || `Bild ${idx + 1}`;
       img.loading = 'lazy';
 
       const meta = document.createElement('div');
       meta.className = 'meta';
       const pos = document.createElement('div');
       pos.className = 'pos';
-      pos.textContent = `#${idx + 1} · ${rec.width}×${rec.height}`;
+      pos.innerHTML = `<span>Nr. ${idx + 1}</span><span class="saved">✓ gespeichert</span>`;
       const input = document.createElement('input');
       input.type = 'text';
       input.value = rec.title || '';
-      input.placeholder = 'Lösung / Titel';
-      input.setAttribute('aria-label', 'Titel des Bildes');
-      input.addEventListener('change', async () => {
-        rec.title = input.value.trim();
+      input.placeholder = 'Lösung eintragen …';
+      input.setAttribute('aria-label', `Lösung für Bild ${idx + 1}`);
+      let saveTimer = 0;
+      const save = async () => {
+        clearTimeout(saveTimer);
+        const v = input.value.trim();
+        if (v === (rec.title || '')) return;
+        rec.title = v;
         await DB.putImages([rec]);
         imagesDirty = true;
+        li.classList.toggle('needs-title', !v);
+        const s = pos.querySelector('.saved');
+        s.classList.add('show');
+        setTimeout(() => s.classList.remove('show'), 1500);
+        updateTitleWarning();
+      };
+      const flush = () => { pendingSaves.delete(flush); return save(); };
+      input.addEventListener('input', () => {
+        imagesDirty = true;
+        clearTimeout(saveTimer);
+        pendingSaves.add(flush);
+        saveTimer = setTimeout(flush, 500);
       });
+      input.addEventListener('change', flush);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
 
       const actions = document.createElement('div');
       actions.className = 'actions';
-      const mk = (label, title, fn, disabled) => {
+      const mk = (label, aria, fn, disabled) => {
         const b = document.createElement('button');
         b.className = 'btn';
         b.textContent = label;
-        b.title = title;
+        b.title = aria;
+        b.setAttribute('aria-label', aria);
         b.disabled = !!disabled;
         b.addEventListener('click', fn);
         actions.appendChild(b);
         return b;
       };
-      mk('◀', 'Nach vorne', () => move(idx, -1), idx === 0);
-      mk('▶', 'Nach hinten', () => move(idx, 1), idx === images.length - 1);
-      mk('Löschen', 'Bild löschen', async () => {
-        if (!confirm(`Bild „${rec.title || 'ohne Titel'}“ löschen?`)) return;
+      mk('◀', `Bild ${idx + 1} nach vorne verschieben`, () => move(idx, -1), idx === 0);
+      mk('▶', `Bild ${idx + 1} nach hinten verschieben`, () => move(idx, 1), idx === images.length - 1);
+      mk('Löschen', `Bild ${idx + 1} löschen`, async () => {
+        if (!await confirmDlg(`Bild „${rec.title || 'ohne Titel'}“ löschen?`, 'Löschen', true)) return;
         await DB.deleteImage(rec.id);
         imagesDirty = true;
         renderImages();
@@ -372,7 +708,17 @@
       li.append(img, meta);
       grid.appendChild(li);
     });
+    updateTitleWarning();
     updateStorageInfo();
+  }
+
+  function updateTitleWarning() {
+    const missing = images.filter(r => !r.title).length;
+    const el = $('#titleWarning');
+    el.hidden = !missing;
+    el.textContent = missing
+      ? `${missing} ${missing === 1 ? 'Bild hat' : 'Bilder haben'} noch keine Lösung. Tragen Sie unter den rot markierten Bildern ein, was zu sehen ist.`
+      : '';
   }
 
   async function move(idx, dir) {
@@ -382,14 +728,21 @@
     images.forEach((r, i) => { r.order = i; });
     await DB.putImages(images);
     imagesDirty = true;
-    renderImages();
+    await renderImages();
+    const card = $$('.image-card')[j];
+    const btn = card && card.querySelectorAll('.actions .btn')[dir < 0 ? 0 : 1];
+    if (btn && !btn.disabled) btn.focus();
   }
 
   async function updateStorageInfo() {
-    if (!navigator.storage || !navigator.storage.estimate) return;
-    const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-    const mb = v => (v / 1024 / 1024).toFixed(v > 1024 * 1024 * 100 ? 0 : 1);
-    $('#storageInfo').textContent = quota ? `Belegter Speicher: ${mb(usage)} MB von etwa ${mb(quota)} MB` : '';
+    const n = images.length;
+    if (!n) { $('#storageInfo').textContent = ''; return; }
+    let text = `${n} ${n === 1 ? 'Bild' : 'Bilder'}`;
+    if (navigator.storage && navigator.storage.estimate) {
+      const { usage = 0 } = await navigator.storage.estimate();
+      text += ` · ca. ${(usage / 1024 / 1024).toLocaleString('de-DE', { maximumFractionDigits: 1 })} MB gespeichert`;
+    }
+    $('#storageInfo').textContent = text;
   }
 
   async function decodeFile(file) {
@@ -421,11 +774,18 @@
   }
 
   function titleFromName(name) {
-    return name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+    // Kameranamen wie „IMG 20240512“ oder „DSC0042“ wären keine sinnvolle Lösung
+    return CAMERA_NAME.test(base) && /\d{3,}/.test(base) ? '' : base;
   }
 
-  async function addFiles(files, titles) {
-    const list = Array.from(files).filter(f => !f.type || f.type.startsWith('image/'));
+  const IMAGE_EXT = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
+  const byName = (a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, 'de', { numeric: true });
+  function pickImages(files) {
+    return Array.from(files).filter(f => (f.type ? f.type.startsWith('image/') : IMAGE_EXT.test(f.name))).sort(byName);
+  }
+
+  async function addFiles(list, titles) {
     if (!list.length) return;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     const status = $('#uploadStatus');
@@ -438,7 +798,7 @@
       try {
         const src = await decodeFile(f);
         const full = await scaleToBlob(src, 1920, 'image/jpeg', 0.9, '#ffffff');
-        const thumb = await scaleToBlob(src, 400, 'image/jpeg', 0.8, '#ffffff');
+        const thumb = await scaleToBlob(src, 480, 'image/jpeg', 0.8, '#ffffff');
         if (src.close) src.close();
         await DB.addImage({
           title: titles ? titles[i] : titleFromName(f.name || ''),
@@ -455,23 +815,57 @@
       }
     }
     const ok = list.length - failed.length;
-    status.textContent = `${ok} ${ok === 1 ? 'Bild' : 'Bilder'} hinzugefügt.` +
-      (failed.length ? ` Nicht lesbar: ${failed.join(', ')} (Format wird vom Browser evtl. nicht unterstützt, z. B. HEIC – bitte als JPG speichern).` : '');
+    status.textContent = `✓ ${ok} ${ok === 1 ? 'Bild' : 'Bilder'} hinzugefügt.` +
+      (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann der Browser nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '');
     imagesDirty = true;
     renderImages();
   }
 
-  $('#fileInput').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+  function filesChosen(e) {
+    const list = pickImages(e.target.files);
+    e.target.value = '';
+    if (!list.length) { $('#uploadStatus').textContent = 'In der Auswahl wurden keine Bilder gefunden.'; return; }
+    addFiles(list);
+  }
+  ['#fileInput', '#fileInputDrop', '#folderInput'].forEach(sel => $(sel).addEventListener('change', filesChosen));
+
+  // Ordner per Drag & Drop: Einträge rekursiv einlesen
+  async function filesFromDrop(dt) {
+    const entries = Array.from(dt.items || []).map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (!entries.length) return pickImages(dt.files);
+    const out = [];
+    const walk = async entry => {
+      if (entry.isFile) {
+        out.push(await new Promise((res, rej) => entry.file(res, rej)));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        let batch;
+        do {
+          batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+          for (const e of batch) await walk(e);
+        } while (batch.length);
+      }
+    };
+    for (const e of entries) await walk(e);
+    return pickImages(out);
+  }
+
   const dz = $('#dropzone');
   ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, () => dz.classList.remove('drag')));
-  dz.addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+  dz.addEventListener('drop', async e => {
+    e.preventDefault();
+    const list = await filesFromDrop(e.dataTransfer);
+    if (!list.length) { $('#uploadStatus').textContent = 'Es wurden keine Bilder gefunden.'; return; }
+    addFiles(list);
+  });
   // Dateien, die versehentlich neben die Ablagefläche fallen, nicht im Browser öffnen
   window.addEventListener('dragover', e => e.preventDefault());
   window.addEventListener('drop', e => e.preventDefault());
 
   $('#btnDeleteAll').addEventListener('click', async () => {
-    if (!confirm(`Wirklich alle ${images.length} Bilder löschen? Das lässt sich nicht rückgängig machen – vorher ggf. eine Sicherung speichern.`)) return;
+    const ok = await confirmDlg(`Wirklich alle ${images.length} Bilder löschen?\nDas lässt sich nicht rückgängig machen. Speichern Sie vorher am besten eine Sicherung.`, 'Alle löschen', true);
+    if (!ok) return;
     await DB.clearImages();
     imagesDirty = true;
     renderImages();
@@ -490,6 +884,7 @@
     btn.disabled = true;
     btn.textContent = 'Wird erstellt …';
     try {
+      await flushSaves();
       const list = await DB.allImages();
       const logo = await DB.getAsset('logo');
       const parts = ['{"app":"zeutrie-bilderraetsel","version":1,"settings":', JSON.stringify(settings),
@@ -506,6 +901,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
+      $('#uploadStatus').textContent = '✓ Sicherung gespeichert (im Download-Ordner).';
     } finally {
       btn.textContent = 'Sicherung speichern';
       btn.disabled = false;
@@ -520,12 +916,25 @@
     try {
       status.textContent = 'Sicherung wird gelesen …';
       const data = JSON.parse(await file.text());
-      if (data.app !== 'zeutrie-bilderraetsel' || !Array.isArray(data.images)) throw new Error('Keine gültige Sicherungsdatei');
-      if (data.settings && confirm('Auch Einstellungen und Farben aus der Sicherung übernehmen?')) {
-        settings = { ...DEFAULTS, ...data.settings, colors: { ...DEFAULTS.colors, ...(data.settings.colors || {}) } };
+      if (data.app !== 'zeutrie-bilderraetsel' || !Array.isArray(data.images)) throw new Error('Das ist keine Sicherung des Zeutrie-Bilderrätsels.');
+      status.textContent = '';
+      const existing = await DB.allImages();
+      if (existing.length) {
+        const mode = await ask(`Die Sicherung enthält ${data.images.length} Bilder. Hier sind schon ${existing.length} Bilder gespeichert.`, [
+          { label: 'Abbrechen', value: 'cancel' },
+          { label: 'Ergänzen', value: 'add' },
+          { label: 'Vorhandene ersetzen', value: 'replace', style: 'primary' },
+        ]);
+        if (!mode || mode === 'cancel') return;
+        if (mode === 'replace') await DB.clearImages();
+      }
+      if (data.settings && await confirmDlg('Auch Einstellungen, Farben und Logo aus der Sicherung übernehmen?', 'Übernehmen')) {
+        settings = mergeSettings(data.settings);
         saveSettings();
         fillSettingsForm();
         applyLook();
+        applySound();
+        renderTeams();
         if (data.logo) await setLogo(await (await fetch(data.logo)).blob());
       }
       const blobs = [];
@@ -554,6 +963,23 @@
       if (el.type === 'checkbox') el.checked = !!v;
       else el.value = v;
     });
+    updateDependentFields();
+  }
+
+  function updateDependentFields() {
+    const custom = settings.difficulty === 'custom';
+    const pf = $('#piecesField');
+    pf.classList.toggle('disabled', !custom);
+    pf.querySelector('input').disabled = !custom;
+    if (!custom) pf.querySelector('input').value = level().pieces;
+    const manual = settings.advance === 'manual';
+    const field = $('#pauseAfterField');
+    field.classList.toggle('disabled', manual);
+    field.querySelector('input').disabled = manual;
+    const noTeams = !clampInt(settings.teams, 0, 4);
+    const names = $('[data-setting="teamNames"]');
+    names.disabled = noTeams;
+    names.closest('label').classList.toggle('disabled', noTeams);
   }
 
   $$('[data-setting]').forEach(el => {
@@ -565,30 +991,47 @@
         v = parseInt(el.value, 10);
         if (Number.isNaN(v)) return;
         v = clampInt(v, +el.min, +el.max);
-      } else v = el.value;
+      } else if (key === 'teams') v = parseInt(el.value, 10) || 0;
+      else v = el.value;
       setPath(settings, key, v);
       saveSettings();
       if (key.startsWith('colors.') || key === 'title') applyLook();
       if (key === 'shuffle') imagesDirty = true;
+      if (key === 'pieces' || key === 'difficulty') { shapeDirty = true; updateWelcome(); }
+      if (key === 'duration') updateWelcome();
+      if (key === 'sound') applySound();
+      if (key === 'teams' || key === 'teamNames') renderTeams();
+      updateDependentFields();
       updateHud();
     };
     el.addEventListener(el.type === 'color' || el.type === 'text' ? 'input' : 'change', handler);
     if (el.type === 'number') el.addEventListener('blur', () => { el.value = getPath(settings, el.dataset.setting); });
   });
 
-  $$('[data-preset]').forEach(b => b.addEventListener('click', () => {
-    settings.colors = { ...PRESETS[b.dataset.preset] };
-    saveSettings();
-    fillSettingsForm();
-    applyLook();
-  }));
+  // Farbvorlagen mit Farbmustern
+  Object.entries(PRESETS).forEach(([key, p]) => {
+    const b = document.createElement('button');
+    b.className = 'preset';
+    b.dataset.preset = key;
+    b.innerHTML = `<span class="swatches" aria-hidden="true">${['cover', 'cover2', 'accent', 'bg'].map(k => `<i style="background:${p[k]}"></i>`).join('')}</span>`;
+    b.append(p.name);
+    b.addEventListener('click', () => {
+      settings.colors = presetColors(key);
+      saveSettings();
+      fillSettingsForm();
+      applyLook();
+    });
+    $('#presets').appendChild(b);
+  });
 
-  $('#btnResetSettings').addEventListener('click', () => {
-    if (!confirm('Alle Einstellungen und Farben auf die Standardwerte zurücksetzen? Die Bilder bleiben erhalten.')) return;
-    settings = { ...DEFAULTS, colors: { ...DEFAULTS.colors } };
+  $('#btnResetSettings').addEventListener('click', async () => {
+    if (!await confirmDlg('Alle Einstellungen und Farben auf den Ausgangszustand zurücksetzen? Die Bilder bleiben erhalten.', 'Zurücksetzen', true)) return;
+    settings = mergeSettings({});
     saveSettings();
     fillSettingsForm();
     applyLook();
+    applySound();
+    renderTeams();
     imagesDirty = true;
   });
 
@@ -601,9 +1044,11 @@
   function showLogo(blob) {
     if (logoUrl) URL.revokeObjectURL(logoUrl);
     logoUrl = blob ? URL.createObjectURL(blob) : null;
-    const el = $('#logo');
-    el.hidden = !blob;
-    if (blob) el.src = logoUrl;
+    $$('img.logo').forEach(el => {
+      el.hidden = !blob;
+      if (blob) el.src = logoUrl; else el.removeAttribute('src');
+    });
+    $('#btnLogoRemove').disabled = !blob;
   }
   $('#logoInput').addEventListener('change', async e => {
     const f = e.target.files[0];
@@ -611,10 +1056,10 @@
     if (!f) return;
     try {
       const src = await decodeFile(f);
-      const { blob } = await scaleToBlob(src, 400, 'image/png');
+      const { blob } = await scaleToBlob(src, 600, 'image/png');
       await setLogo(blob);
     } catch {
-      alert('Das Logo konnte nicht gelesen werden.');
+      info('Das Logo konnte nicht gelesen werden. Bitte ein JPG- oder PNG-Bild wählen.');
     }
   });
   $('#btnLogoRemove').addEventListener('click', () => setLogo(null));
@@ -628,9 +1073,12 @@
 
   fillSettingsForm();
   applyLook();
-  DB.getAsset('logo').then(showLogo).catch(() => {});
+  applySound();
+  renderTeams();
+  showLogo(null);
+  DB.getAsset('logo').then(b => showLogo(b || null)).catch(() => {});
   buildPlaylist().catch(err => {
     console.error(err);
-    alert('Der Bildspeicher des Browsers ist nicht verfügbar (z. B. im privaten Modus). Bitte die Seite in einem normalen Browserfenster öffnen.');
+    info('Der Bildspeicher des Browsers ist nicht verfügbar (z. B. im privaten Fenster). Bitte die Seite in einem normalen Browserfenster öffnen.');
   });
 })();

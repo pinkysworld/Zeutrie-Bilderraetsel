@@ -5,24 +5,34 @@ Die Bilder lädt man selbst hoch.
 
 ## Funktionen
 
-- **Aufdecken in etwa 25 Sekunden** (einstellbar von 3 bis 300 s), Teil für Teil in zufälliger Reihenfolge
+- **Startbild mit rund 50 Sechseck-Kacheln** in einem **rot-gelben Farbverlauf**
+- **Drei Schwierigkeitsgrade**: Leicht (ca. 30 große Kacheln, zufällig), Mittel (ca. 50, Ränder eher zuerst),
+  Schwer (ca. 80 kleine Kacheln, Bildmitte zuletzt) oder eine eigene Kachelzahl
+- **Aufdecken in etwa 25 Sekunden** (einstellbar von 3 bis 300 s). Die erste Kachel fällt sofort, die Ränder eher zuerst,
+  damit das Motiv in der Bildmitte länger ein Rätsel bleibt
 - **Nächstes Bild automatisch** (nach einer einstellbaren Lösungspause) **oder per Button**
-- Form der Teile: **Scherben**, **Waben** oder **Kacheln**, Anzahl der Teile einstellbar
-- **Bilder selbst hochladen** per Drag & Drop oder Dateiauswahl; der Bildtitel wird nach dem Aufdecken als Lösung eingeblendet
-- Reihenfolge der Bilder ändern, zufällige Reihenfolge, Endlosschleife
-- **Farben frei einstellbar** (Hintergrund, Flächen, Akzent, Schrift, Abdeckung, Fugen) plus Vorlagen
-- Eigener Titel und optionales Logo
-- Vollbild für Beamer oder Fernseher, Bedienung per Tastatur
+- Auflösung in zwei Schritten: erst das ganze Bild, dann der Titel als Lösung
+- **Anhalten**, wenn jemand rät: Das Bild bleibt sichtbar, auf Wunsch gibt es mit „+1 Teil“ eine weitere Kachel als Tipp
+- **Eigene Bilder**: ganzen Ordner auswählen oder hineinziehen, einzelne Bilder hinzufügen, Reihenfolge ändern.
+  Bilder ohne Lösung werden markiert
+- Optionale **Punkte für 2–4 Teams**: Wer früh richtig rät, bekommt so viele Punkte, wie noch Kacheln verdeckt sind
+- Dezente **Töne** (live erzeugt, abschaltbar)
+- **Farben frei einstellbar** (Kacheln mit zwei Verlaufsfarben, Fugen, Hintergrund, Flächen, Akzent, Schrift) plus Vorlagen
+- Eigener Titel und optionales Logo, Willkommens- und Abschlussbild
+- **Vollbild** für Beamer oder Fernseher: Logo und Titel in der Ecke, die Steuerleiste blendet sich ab
 - Sicherung der gesamten Sammlung (Bilder + Einstellungen) als Datei, z. B. um sie auf einen anderen Rechner zu übertragen
 
 ### Tastatur
 
 | Taste | Funktion |
 |---|---|
-| Leertaste | Start / Pause |
-| → oder Enter | nächstes Bild |
+| Leertaste | Start / Anhalten / Weiter |
+| → | nächstes Bild |
 | ← | vorheriges Bild |
 | A | sofort auflösen |
+| T oder + | eine weitere Kachel als Tipp (beim Anhalten) |
+| 1–4 | Punkte für Team 1–4 |
+| M | Ton an/aus |
 | F | Vollbild |
 
 ## Wo werden die Bilder gespeichert?
@@ -39,9 +49,8 @@ Wichtig:
 
 ## Starten
 
-### Online über GitHub Pages
-Im Repository unter **Settings → Pages** als Quelle „Deploy from a branch“, Branch `main`, Ordner `/ (root)` wählen.
-Danach ist die App unter `https://<benutzer>.github.io/Zeutrie-Bilderraetsel/` erreichbar.
+### Online
+Die App läuft über GitHub Pages: <http://minh.systems/Zeutrie-Bilderraetsel/>
 
 ### Lokal
 Beliebigen statischen Webserver im Projektordner starten, z. B.:
@@ -59,5 +68,6 @@ Reines HTML, CSS und JavaScript ohne Abhängigkeiten oder Build-Schritt.
 - `index.html` – Oberfläche
 - `css/style.css` – Gestaltung, Farben als CSS-Variablen
 - `js/reveal.js` – Aufdeck-Mechanik (Canvas)
+- `js/audio.js` – Klangeffekte (Web Audio)
 - `js/db.js` – Bildspeicher im Browser (IndexedDB)
 - `js/app.js` – Spielablauf, Bilderverwaltung, Einstellungen
