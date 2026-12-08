@@ -20,7 +20,9 @@ class Revealer {
 
     new ResizeObserver(() => {
       clearTimeout(this.resizeTimer);
-      this.resizeTimer = setTimeout(() => this.layout(), 60);
+      // war ausgeblendet: sofort zeichnen (kein kurzes verpixeltes Aufblitzen), sonst kurz bündeln
+      if (this.hiddenLayout) this.layout();
+      else this.resizeTimer = setTimeout(() => this.layout(), 60);
     }).observe(stage);
   }
 
@@ -74,6 +76,7 @@ class Revealer {
     this.next = 0;
     this.alpha = new Float32Array(this.K).fill(1);
     this.target = new Float32Array(this.K).fill(1);
+    this.imageData = null; // Abdeckung des vorigen Bildes nicht weiterverwenden
     this.layout();
   }
 
@@ -102,6 +105,9 @@ class Revealer {
 
   layout() {
     const rect = this.stage.getBoundingClientRect();
+    // ausgeblendet (andere Ansicht): nichts zeichnen, beim Wiedereinblenden kommt ein neuer Durchlauf
+    this.hiddenLayout = !rect.width || !rect.height;
+    if (this.hiddenLayout) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const W = Math.max(1, Math.round(rect.width * dpr));
     const H = Math.max(1, Math.round(rect.height * dpr));

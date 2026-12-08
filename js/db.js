@@ -30,7 +30,8 @@ const DB = (() => {
       let result;
       if (req) req.onsuccess = () => { result = req.result; };
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(tx.error);
+      // tx.error ist beim ersten Fehler oft noch leer, der eigentliche Fehler steckt im Request
+      tx.onerror = e => reject((e.target && e.target.error) || tx.error);
       tx.onabort = () => reject(tx.error || new Error('Speichern abgebrochen'));
     });
   }

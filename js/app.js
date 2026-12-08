@@ -58,7 +58,7 @@
     } catch { return mergeSettings({}); }
   }
   let settings = loadSettings();
-  const saveSettings = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  const saveSettings = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* Speicher voll */ } };
 
   function luminance(hex) {
     const [r, g, b] = hexToRgb(hex).map(v => {
@@ -119,6 +119,8 @@
         if (await loadCurrent()) setState('ready');
       }
       shapeDirty = false;
+      // inzwischen auf „per Button“ umgestellt: fertige Lösung nicht als „angehalten“ stehen lassen
+      if (game.state === 'paused' && game.pausedFrom === 'revealed' && settings.advance === 'manual' && game.solutionShown) resume();
     }
     if (view === 'images') renderImages();
   }
@@ -225,19 +227,32 @@
     const same = game.list.length === ids.size && game.list.every(id => ids.has(id));
     const started = game.list.length > 0 && !['empty', 'end'].includes(game.state) && !(game.state === 'ready' && game.fresh);
     if (!same && !started) return buildPlaylist();
+    const kept = game.list.filter(id => ids.has(id));
+    if (started && !kept.length) return buildPlaylist(); // komplett neue Sammlung: neues Spiel
     images = fresh;
     const curId = game.list[game.pos];
     if (!started) {
       if (!settings.shuffle && game.state === 'ready') game.list = images.map(r => r.id); // geänderte Reihenfolge
-    } else if (!same) {
+    } else {
       const before = game.list.slice(0, game.pos).filter(id => ids.has(id)).length;
-      const kept = game.list.filter(id => ids.has(id));
       const known = new Set(kept);
       const added = images.map(r => r.id).filter(id => !known.has(id) && !game.broken.has(id));
       if (settings.shuffle) shuffleArray(added);
-      game.list = kept.concat(added);
-      if (!game.list.length) return buildPlaylist();
-      game.pos = ids.has(curId) ? game.list.indexOf(curId) : Math.min(before, game.list.length - 1);
+      let list = kept.concat(added);
+      let pos = ids.has(curId) ? list.indexOf(curId) : before;
+      if (!settings.shuffle) {
+        // feste Reihenfolge: noch kommende Bilder so sortieren wie unter „Bilder“
+        const rank = new Map(images.map((r, i) => [r.id, i]));
+        const keepUpTo = ids.has(curId) ? pos + 1 : pos;
+        list = list.slice(0, keepUpTo).concat(list.slice(keepUpTo).sort((a, b) => rank.get(a) - rank.get(b)));
+      }
+      game.list = list;
+      if (pos >= list.length) {
+        // das gelöschte Bild war das letzte: nicht auf ein schon gelöstes Bild zurückspringen
+        if (settings.loop) pos = 0;
+        else { game.pos = list.length - 1; updateWelcome(); showEnd(); return; }
+      }
+      game.pos = pos;
       updateWelcome();
     }
     if (game.list[game.pos] !== curId) {
@@ -246,9 +261,11 @@
       return;
     }
     if (game.rec) game.rec = images.find(r => r.id === game.rec.id) || game.rec;
-    if ($('#solution').classList.contains('show')) {
+    // Lösung auf einem schon gelösten Bild an einen geänderten oder neu eingetragenen Titel anpassen
+    const solved = game.state === 'revealed' || (game.state === 'paused' && game.pausedFrom === 'revealed');
+    if (solved && game.solutionShown) {
       const t = solutionTitle();
-      if (t) $('#solutionText').textContent = t; else hideSolution();
+      if (t) { $('#solutionText').textContent = t; $('#solution').classList.add('show'); } else hideSolution();
     }
     updateHud();
   }
@@ -293,7 +310,11 @@
       game.broken.add(rec.id);
       game.list.splice(game.pos, 1);
       if (!game.list.length) { revealer.clear(); setState('empty'); return false; }
-      game.pos = Math.min(game.pos, game.list.length - 1);
+      if (game.pos >= game.list.length) {
+        // war das letzte Bild: nicht auf ein schon gelöstes Bild zurückspringen
+        if (!settings.loop) { game.pos = game.list.length - 1; showEnd(); return false; }
+        game.pos = 0;
+      }
       return loadCurrent();
     }
     if (game.url) URL.revokeObjectURL(game.url);
@@ -393,7 +414,7 @@
 
   const restart = () => busy(async () => {
     // Neue Runde: Punkte der letzten Runde behalten oder auf 0 setzen?
-    if (teamList().length && scores.some(v => v > 0)) {
+    if (teamList().some((_, i) => scores[i] > 0)) {
       const choice = await ask('Neue Runde: Wie soll es mit dem Punktestand weitergehen?', [
         { label: 'Punkte behalten', value: 'keep' },
         { label: 'Punkte auf 0 setzen', value: 'reset', style: 'primary' },
@@ -534,6 +555,7 @@
     const now = performance.now();
     const dt = Math.min(now - lastTick, 1500); // nach Ruhezustand keinen großen Sprung machen
     lastTick = now;
+    if (currentView !== 'game') return; // in Bilder/Einstellungen läuft nichts im Hintergrund weiter
     if (game.state === 'running' && revealer.K) {
       game.elapsed = Math.min(totalMs(), game.elapsed + dt);
       advanceReveal();
@@ -568,6 +590,12 @@
   $('#btnPrev').addEventListener('click', single(goPrev));
   $('#btnRestart').addEventListener('click', single(restart));
 
+  // Per Maus angeklickte Buttons merken: Leertaste/Enter steuern danach das Spiel. Per Tab-Taste
+  // angesteuerte Buttons lösen dagegen wie gewohnt selbst aus (Bedienung nur mit Tastatur).
+  let pointerButton = null;
+  document.addEventListener('pointerdown', e => { pointerButton = e.target instanceof Element ? e.target.closest('button') : null; }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Tab') pointerButton = null; }, true);
+
   document.addEventListener('keydown', e => {
     const target = e.target instanceof Element ? e.target : document.body;
     if (target.closest('input, select, textarea, dialog') || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -577,7 +605,11 @@
       return;
     }
     // Leertaste/Enter steuern das Spiel, nicht den zuletzt angeklickten Button
-    if (currentView === 'game' && (e.key === ' ' || e.key === 'Enter') && target.closest('button')) target.closest('button').blur();
+    const btn = target.closest('button');
+    if (currentView === 'game' && (e.key === ' ' || e.key === 'Enter') && btn) {
+      if (btn !== pointerButton) return; // per Tastatur angesteuert: der Button selbst ist gemeint
+      btn.blur();
+    }
     const k = e.key;
     if (k === 'f' || k === 'F') { toggleFullscreen(); e.preventDefault(); return; }
     if (k === 'm' || k === 'M') { toggleSound(); return; }
@@ -647,7 +679,7 @@
   let scores = [];
   let scoreHistory = [];
   try { scores = JSON.parse(localStorage.getItem(SCORE_KEY) || '[]'); } catch { scores = []; }
-  const saveScores = () => localStorage.setItem(SCORE_KEY, JSON.stringify(scores));
+  const saveScores = () => { try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)); } catch { /* Speicher voll */ } };
 
   function teamList() {
     const n = clampInt(settings.teams, 0, 4);
@@ -926,7 +958,7 @@
         });
       } catch (err) {
         console.warn(err);
-        if (err && err.name === 'QuotaExceededError') { quotaMissing = list.length - i; break; } // weitere passen auch nicht
+        if (err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED')) { quotaMissing = list.length - i; break; } // weitere passen auch nicht
         failed.push(f.name || `Bild ${i + 1}`);
       }
     }
@@ -935,7 +967,8 @@
       (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann der Browser nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '') +
       (quotaMissing ? ` Der Speicher des Browsers ist voll: ${quotaMissing} ${quotaMissing === 1 ? 'Bild wurde' : 'Bilder wurden'} nicht gespeichert. Bitte einige Bilder löschen oder auf einem Gerät mit mehr freiem Speicher arbeiten.` : '');
     imagesDirty = true;
-    renderImages();
+    if (currentView === 'game') await refreshImages(); // schon zurück auf „Spielen“ gewechselt
+    else renderImages();
   }
 
   function filesChosen(e) {
@@ -1036,16 +1069,27 @@
       status.textContent = 'Sicherung wird gelesen …';
       const data = JSON.parse(await file.text());
       if (data.app !== 'zeutrie-bilderraetsel' || !Array.isArray(data.images)) throw new Error('Das ist keine Sicherung des Zeutrie-Bilderrätsels.');
+      // erst alle Bilder aus der Datei lesen, bevor irgendetwas gelöscht wird
+      const blobs = [];
+      const titles = [];
+      for (const im of data.images) {
+        if (!im || !isImageData(im.data)) continue; // nur eingebettete Bilder, keine fremden Adressen
+        const blob = await (await fetch(im.data)).blob();
+        blobs.push(new File([blob], 'bild', { type: blob.type }));
+        titles.push(typeof im.title === 'string' ? im.title.trim() : '');
+      }
+      if (!blobs.length) { status.textContent = 'In der Sicherung wurden keine Bilder gefunden. Es wurde nichts verändert.'; return; }
       status.textContent = '';
       const existing = await DB.allImages();
+      let replace = false;
       if (existing.length) {
-        const mode = await ask(`Die Sicherung enthält ${data.images.length} Bilder. Hier sind schon ${existing.length} Bilder gespeichert.`, [
+        const mode = await ask(`Die Sicherung enthält ${blobs.length} ${blobs.length === 1 ? 'Bild' : 'Bilder'}. Hier sind schon ${existing.length} Bilder gespeichert.`, [
           { label: 'Abbrechen', value: 'cancel' },
           { label: 'Ergänzen', value: 'add' },
           { label: 'Vorhandene ersetzen', value: 'replace', style: 'primary' },
         ]);
         if (!mode || mode === 'cancel') return;
-        if (mode === 'replace') await DB.clearImages();
+        replace = mode === 'replace';
       }
       if (data.settings && await confirmDlg('Auch Einstellungen, Farben und Logo aus der Sicherung übernehmen?', 'Übernehmen')) {
         settings = mergeSettings(data.settings);
@@ -1057,15 +1101,7 @@
         renderTeams();
         await setLogo(isImageData(data.logo) ? await (await fetch(data.logo)).blob() : null);
       }
-      const blobs = [];
-      const titles = [];
-      for (const im of data.images) {
-        if (!im || !isImageData(im.data)) continue; // nur eingebettete Bilder, keine fremden Adressen
-        const blob = await (await fetch(im.data)).blob();
-        blobs.push(new File([blob], 'bild', { type: blob.type }));
-        titles.push(typeof im.title === 'string' ? im.title.trim() : '');
-      }
-      if (!blobs.length) { status.textContent = 'In der Sicherung wurden keine Bilder gefunden.'; return; }
+      if (replace) { await DB.clearImages(); imagesDirty = true; }
       await addFiles(blobs, titles, { keepJpeg: true });
     } catch (err) {
       status.textContent = 'Sicherung konnte nicht geladen werden: ' + err.message;
@@ -1122,6 +1158,8 @@
       if (key === 'shuffle') playlistDirty = true;
       if (key === 'pieces' || key === 'difficulty') { shapeDirty = true; updateWelcome(); }
       if (key === 'duration') updateWelcome();
+      // auf „automatisch“ umgestellt: Wartezeit bis zum nächsten Bild von vorn zählen
+      if (key === 'advance') game.wait = Math.min(game.wait, solutionDelay());
       if (key === 'sound') applySound();
       if (key === 'teams' || key === 'teamNames') renderTeams();
       updateDependentFields();
@@ -1202,7 +1240,8 @@
   DB.getAsset('logo').then(b => showLogo(b || null)).catch(() => {});
   // Über HTTPS weiterleiten: nur dort darf die Seite den Bildschirm wach halten. Bilder sind je Adresse
   // getrennt gespeichert, daher nur weiterleiten, wenn unter der http-Adresse noch keine Bilder liegen.
-  if (location.protocol === 'http:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  // (Nur für die Online-Adresse: lokale Server im Heimnetz haben meist kein HTTPS.)
+  if (location.protocol === 'http:' && !location.port && (location.hostname === 'minh.systems' || location.hostname.endsWith('.github.io'))) {
     DB.allImages().then(list => {
       if (!list.length) location.replace('https://' + location.host + location.pathname + location.search + location.hash);
     }).catch(() => {});
