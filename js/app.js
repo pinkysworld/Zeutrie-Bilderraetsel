@@ -1,5 +1,14 @@
 (() => {
   'use strict';
+  // App-Hüllen: Android stellt window.ZeutrieNative bereit; Android und Windows laden die Seite von app.zeutrie.invalid
+  const nativeApp = window.ZeutrieNative || null;
+  const inApp = !!nativeApp || /\.invalid$/.test(location.hostname);
+  const store = inApp ? 'die App' : 'der Browser';
+  if (nativeApp) document.documentElement.classList.add('native-app');
+  if (inApp) {
+    document.querySelectorAll('[data-app-text]').forEach(el => { el.textContent = el.dataset.appText; });
+    if (nativeApp) document.querySelectorAll('[data-android-text]').forEach(el => { el.textContent = el.dataset.androidText; });
+  }
 
   const $ = sel => document.querySelector(sel);
   const $$ = sel => Array.from(document.querySelectorAll(sel));
@@ -640,8 +649,17 @@
   $('#btnSound').addEventListener('click', toggleSound);
 
   /* ---------- Vollbild ---------- */
+  // In der Android-App läuft die Seite ohnehin randlos; dort schaltet „Vollbild“ nur die Bühnenansicht um.
+  let pseudoFs = false;
+  const isFullscreen = () => pseudoFs || !!(document.fullscreenElement || document.webkitFullscreenElement);
   function toggleFullscreen() {
     const el = document.documentElement;
+    if (nativeApp) {
+      pseudoFs = !pseudoFs;
+      if (pseudoFs && currentView !== 'game') showView('game');
+      onFs();
+      return;
+    }
     if (document.fullscreenElement || document.webkitFullscreenElement) {
       (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     } else {
@@ -651,7 +669,7 @@
     }
   }
   const onFs = () => {
-    const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    const fs = isFullscreen();
     document.body.classList.toggle('fullscreen', fs);
     $('#btnFullscreen').querySelector('use').setAttribute('href', fs ? '#i-fs-exit' : '#i-fs');
     wake();
@@ -964,8 +982,8 @@
     }
     const ok = list.length - failed.length - quotaMissing;
     status.textContent = `✓ ${ok} ${ok === 1 ? 'Bild' : 'Bilder'} hinzugefügt.` +
-      (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann der Browser nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '') +
-      (quotaMissing ? ` Der Speicher des Browsers ist voll: ${quotaMissing} ${quotaMissing === 1 ? 'Bild wurde' : 'Bilder wurden'} nicht gespeichert. Bitte einige Bilder löschen oder auf einem Gerät mit mehr freiem Speicher arbeiten.` : '');
+      (failed.length ? ` Nicht lesbar: ${failed.join(', ')}. Dieses Format kann ${store} nicht öffnen (z. B. HEIC vom iPhone), bitte als JPG speichern.` : '') +
+      (quotaMissing ? ` Der Speicher ${inApp ? 'der App' : 'des Browsers'} ist voll: ${quotaMissing} ${quotaMissing === 1 ? 'Bild wurde' : 'Bilder wurden'} nicht gespeichert. Bitte einige Bilder löschen oder auf einem Gerät mit mehr freiem Speicher arbeiten.` : '');
     imagesDirty = true;
     if (currentView === 'game') await refreshImages(); // schon zurück auf „Spielen“ gewechselt
     else renderImages();
@@ -1043,15 +1061,22 @@
         parts.push((i ? ',' : '') + JSON.stringify({ title: list[i].title || '', data: await blobToDataUrl(list[i].blob) }));
       }
       parts.push(']}');
+      const fileName = `zeutrie-bilderraetsel-${new Date().toISOString().slice(0, 10)}.json`;
+      if (nativeApp && nativeApp.saveFile) {
+        // Android-App: der Nutzer wählt den Speicherort; das Ergebnis meldet window.zeutrieSaved
+        $('#uploadStatus').textContent = 'Speicherort wählen …';
+        nativeApp.saveFile(fileName, await new Blob(parts).text());
+        return;
+      }
       const url = URL.createObjectURL(new Blob(parts, { type: 'application/json' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = `zeutrie-bilderraetsel-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      $('#uploadStatus').textContent = '✓ Sicherung gespeichert (im Download-Ordner).';
+      $('#uploadStatus').textContent = '✓ Sicherung gespeichert (im Ordner „Downloads“).';
     } finally {
       btn.textContent = 'Sicherung speichern';
       btn.disabled = false;
@@ -1230,6 +1255,22 @@
     v = Math.round(Number(v));
     if (!Number.isFinite(v)) v = min;
     return Math.min(max, Math.max(min, v));
+  }
+
+  /* ---------- App-Hüllen (Android, Windows) und Offline-Betrieb ---------- */
+  window.zeutrieSaved = ok => {
+    $('#uploadStatus').textContent = ok ? '✓ Sicherung gespeichert.' : 'Sicherung nicht gespeichert.';
+  };
+  // Zurück-Taste der Android-App: true = von der Seite erledigt, false = App schließen
+  window.zeutrieBack = () => {
+    const dlg = $('#dialog');
+    if (dlg.open) { dlg.close(); return true; } // wie „Abbrechen“
+    if (pseudoFs) { toggleFullscreen(); return true; }
+    if (currentView !== 'game') { showView('game'); return true; }
+    return false;
+  };
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !/\.invalid$/.test(location.hostname)) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
   fillSettingsForm();

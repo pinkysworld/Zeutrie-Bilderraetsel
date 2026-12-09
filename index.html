@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#1e1412">
   <title>Zeutrie-Bilderrätsel</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23d32f2f'/%3E%3Cstop offset='1' stop-color='%23fbc02d'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M32 3l25 14.5v29L32 61 7 46.5v-29z' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-size='30' font-family='Arial' font-weight='bold' fill='%23fff' text-anchor='middle'%3E%3F%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-view="game" data-state="empty">
@@ -108,17 +110,17 @@
         <section class="panel">
           <h2>Bilder hinzufügen</h2>
           <div class="row-buttons upload-buttons">
-            <label class="btn primary">Ganzen Ordner wählen<input class="sr-only" type="file" id="folderInput" webkitdirectory directory multiple></label>
+            <label class="btn primary folder-btn">Ganzen Ordner wählen<input class="sr-only" type="file" id="folderInput" webkitdirectory directory multiple></label>
             <label class="btn">Einzelne Bilder wählen<input class="sr-only" type="file" id="fileInput" accept="image/*" multiple></label>
           </div>
           <label class="dropzone" id="dropzone">
             <input class="sr-only" type="file" id="fileInputDrop" accept="image/*" multiple>
-            <strong>Bilder oder einen Ordner hierher ziehen</strong>
+            <strong data-android-text="Hier tippen, um Bilder zu wählen">Bilder oder einen Ordner hierher ziehen</strong>
             <span>JPG, PNG oder WebP. Große Fotos werden automatisch verkleinert.</span>
           </label>
           <p class="status" id="uploadStatus" role="status" aria-live="polite"></p>
           <p class="hint">Tipp: Der <strong>Titel</strong> unter jedem Bild ist die Lösung, die nach dem Aufdecken erscheint.
-            Die Bilder bleiben nur in diesem Browser auf diesem Gerät gespeichert. Mit <strong>„Sicherung speichern“</strong>
+            Die Bilder bleiben nur <span data-app-text="in dieser App">in diesem Browser</span> auf diesem Gerät gespeichert. Mit <strong>„Sicherung speichern“</strong>
             nehmen Sie die ganze Sammlung als Datei mit auf ein anderes Gerät.</p>
         </section>
 
@@ -133,7 +135,7 @@
           </div>
           <p class="hint" id="storageInfo"></p>
           <p class="status warn" id="titleWarning" hidden></p>
-          <div class="empty-list" id="emptyList" hidden>
+          <div class="empty-list" id="emptyList" hidden data-android-text="Noch keine Bilder vorhanden. Wählen Sie oben Bilder aus oder laden Sie eine Sicherung.">
             Noch keine Bilder vorhanden. Wählen Sie oben einen Ordner, ziehen Sie Fotos hinein oder laden Sie eine Sicherung.
           </div>
           <ul class="image-grid" id="imageGrid"></ul>

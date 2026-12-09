@@ -353,3 +353,6 @@ dialog p { margin: 0 0 20px; font-size: 1.05rem; white-space: pre-line; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Android-App: kein Ordner-Upload (WebView kann keine Ordner wählen) */
+.native-app .folder-btn { display: none; }

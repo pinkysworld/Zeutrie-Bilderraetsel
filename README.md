@@ -52,6 +52,21 @@ Wichtig:
 ### Online
 Die App läuft über GitHub Pages: <https://minh.systems/Zeutrie-Bilderraetsel/>
 
+### Als App installieren
+Die Seite lässt sich in Chrome oder Edge (Android, Windows) über „App installieren“ bzw. „Zum Startbildschirm hinzufügen“
+wie eine App anlegen. Sie startet dann im eigenen Fenster und funktioniert auch ohne Internet (`sw.js`, `manifest.webmanifest`).
+
+### Android- und Windows-App
+Unter `apps/` liegen dünne Hüllen, die die Web-Dateien unverändert einbetten und offline ausliefern:
+
+- `apps/android` – WebView-App (Kotlin). Bauen: `./gradlew assembleRelease` (signiert mit `keystore.properties`,
+  nicht im Git). Ergebnis: `app/build/outputs/apk/release/app-release.apk`
+- `apps/windows` – WebView2-App (.NET 8, WinForms). Bauen: `dotnet publish -c Release -o publish`.
+  Ergebnis: eine einzelne `Zeutrie-Bilderraetsel.exe`, ohne dass .NET installiert sein muss
+
+Beide laden die Seite von der internen Adresse `https://app.zeutrie.invalid/`. Daran hängt der Bildspeicher: nie ändern.
+Die Bilder bleiben im App-Speicher des Geräts; Übertragen geht wie im Browser mit der Sicherungsdatei.
+
 ### Lokal
 Beliebigen statischen Webserver im Projektordner starten, z. B.:
 
@@ -71,3 +86,5 @@ Reines HTML, CSS und JavaScript ohne Abhängigkeiten oder Build-Schritt.
 - `js/audio.js` – Klangeffekte (Web Audio)
 - `js/db.js` – Bildspeicher im Browser (IndexedDB)
 - `js/app.js` – Spielablauf, Bilderverwaltung, Einstellungen
+- `sw.js` – Offline-Betrieb der installierten Web-App (bei neuen Dateien die Liste `FILES` ergänzen)
+- `icons/` – App-Symbole
